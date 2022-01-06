@@ -635,11 +635,13 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 	params.rois = &c_state->rois;
 	params.hdr_meta = &c_state->hdr_meta;
 	params.dim_layer_type = MSM_DIM_LAYER_NONE;
+	params.dim_layer_alpha = 0;
 	if (connector->state->crtc && connector->state->crtc->state) {
 		struct sde_crtc_state *crtc_state =
 			to_sde_crtc_state(connector->state->crtc->state);
 
 		params.dim_layer_type = crtc_state->global_dim_layer_type;
+		params.dim_layer_alpha = crtc_state->global_dim_layer_alpha;
 	}
 
 	SDE_EVT32_VERBOSE(connector->base.id);
