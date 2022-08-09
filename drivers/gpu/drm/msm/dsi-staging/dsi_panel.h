@@ -380,6 +380,25 @@ int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable);
 int dsi_panel_set_lut_mode(struct dsi_panel *panel, u32 mode);
 u32 dsi_panel_get_dc_dim_alpha(struct dsi_panel *panel);
 u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel);
+
+static inline bool dsi_panel_get_dc_dimming(struct dsi_panel *panel)
+{
+	bool status;
+
+	dsi_panel_acquire_panel_lock(panel);
+	status = panel->dc_dimming;
+	dsi_panel_release_panel_lock(panel);
+
+	return status;
+}
+
+static inline void dsi_panel_set_dc_dimming(struct dsi_panel *panel,
+					    bool enabled)
+{
+	dsi_panel_acquire_panel_lock(panel);
+	panel->dc_dimming = enabled;
+	dsi_panel_release_panel_lock(panel);
+}
 enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 						  enum msm_dim_layer_type type);
 #endif
