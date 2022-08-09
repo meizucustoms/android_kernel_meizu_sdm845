@@ -4827,6 +4827,9 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 	dsi_panel_acquire_panel_lock(panel);
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	panel->hbm_enabled = mode;
+	/* The FOD dimming layer keeps HBM on until it goes away */
+	if (panel->dimlayer_type == MSM_DIM_LAYER_FOD)
+		mode = true;
 	if (panel->hbm != mode)
 #endif
 		rc = __dsi_panel_set_hbm(panel, mode);
@@ -4834,3 +4837,43 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 
 	return rc;
 }
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
+						  enum msm_dim_layer_type type)
+{
+	dsi_panel_acquire_panel_lock(panel);
+
+	/* Skip if type of dimlayer was not changed */
+	if (panel->dimlayer_type == type)
+		goto no_change;
+
+	if (type == MSM_DIM_LAYER_FOD) {
+		/* Switch to FOD mode */
+
+		/* Switch to HBM mode if it is not on already, this also
+		 * leaves doze mode
+		 */
+		if (!panel->hbm)
+			__dsi_panel_set_hbm(panel, true);
+	}
+	else if (panel->dimlayer_type == MSM_DIM_LAYER_FOD) {
+		/* Switch to normal mode, or back to doze mode if HBM
+		 * interrupted it
+		 */
+
+		/* Switch-off HBM if it is not requested by userspace */
+		if (!panel->hbm_enabled && panel->hbm)
+			__dsi_panel_set_hbm(panel, false);
+	}
+
+	/* Swap new status with previous one */
+	type = xchg(&panel->dimlayer_type, type);
+
+no_change:
+	dsi_panel_release_panel_lock(panel);
+
+	/* Return previous dimming layer type */
+	return type;
+}
+#endif
