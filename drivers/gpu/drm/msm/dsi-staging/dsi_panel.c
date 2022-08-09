@@ -875,6 +875,9 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->hw_bl_lvl = bl_lvl;
+#endif
 	dsi = &panel->mipi_device;
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
