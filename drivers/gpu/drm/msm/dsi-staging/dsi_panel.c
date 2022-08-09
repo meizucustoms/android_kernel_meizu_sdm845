@@ -2524,6 +2524,14 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel,
 	rc = dsi_panel_parse_fod_dim_lut(panel, of_node);
 	if (rc)
 		pr_err("[%s] failed to parse fod dim lut\n", panel->name);
+
+	panel->bl_config.bl_dc_thresh = 0;
+	rc = of_property_read_u32(of_node, "qcom,mdss-dsi-panel-dc-threshold",
+				  &val);
+	if (!rc)
+		panel->bl_config.bl_dc_thresh = val;
+	else
+		pr_err("[%s] dc-threshold unspecified\n", panel->name);
 	rc = 0;
 #endif
 

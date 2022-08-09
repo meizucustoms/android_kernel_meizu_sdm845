@@ -115,6 +115,7 @@ struct dsi_backlight_config {
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	u32 bl_scaled;
+	u32 bl_dc_thresh;
 #endif
 
 	int en_gpio;
