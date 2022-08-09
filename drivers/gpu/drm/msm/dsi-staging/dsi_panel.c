@@ -922,27 +922,51 @@ static u32 interpolate(uint32_t x, uint32_t xa, uint32_t xb, uint32_t ya, uint32
 	return ya - (ya - yb) * (x - xa) / (xb - xa);
 }
 
-u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel)
+/*
+ * Alpha of the dim layer below the UDFPS pressed layer, so the rest of the
+ * screen keeps its brightness while HBM runs at the maximum level.
+ * Called with panel_lock held.
+ */
+static u32 brightness_to_alpha(struct brightness_alpha_pair *lut, u32 lut_count,
+			       u32 brightness)
 {
-	u32 brightness = dsi_panel_get_backlight(panel);
 	int i;
 
-	if (!panel->fod_dim_lut)
+	if (!lut)
 		return 0;
 
-	for (i = 0; i < panel->fod_dim_lut_count; i++)
-		if (panel->fod_dim_lut[i].brightness >= brightness)
+	for (i = 0; i < lut_count; i++)
+		if (lut[i].brightness >= brightness)
 			break;
 
-	if (i == 0)
-		return panel->fod_dim_lut[i].alpha;
-
-	if (i == panel->fod_dim_lut_count)
-		return panel->fod_dim_lut[i - 1].alpha;
+	if (!i)
+		return lut[i].alpha;
+	else if (i == lut_count)
+		return lut[i - 1].alpha;
 
 	return interpolate(brightness,
-			panel->fod_dim_lut[i - 1].brightness, panel->fod_dim_lut[i].brightness,
-			panel->fod_dim_lut[i - 1].alpha, panel->fod_dim_lut[i].alpha);
+			   lut[i - 1].brightness, lut[i].brightness,
+			   lut[i - 1].alpha, lut[i].alpha);
+}
+
+u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel)
+{
+	return brightness_to_alpha(panel->fod_dim_lut, panel->fod_dim_lut_count,
+				   dsi_panel_get_backlight(panel));
+}
+
+u32 dsi_panel_get_dc_dim_alpha(struct dsi_panel *panel)
+{
+	u32 bl_lvl = dsi_panel_get_backlight(panel);
+
+	/* No dimming required if HBM mode is enabled or
+	 * device is in doze mode or backlight value is zero.
+	 */
+	if (panel->hbm || panel->doze || !bl_lvl)
+		return 0;
+
+	return brightness_to_alpha(panel->dc_dim_lut, panel->dc_dim_lut_count,
+				   bl_lvl);
 }
 #endif
 
