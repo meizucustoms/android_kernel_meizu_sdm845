@@ -251,6 +251,7 @@ struct dsi_panel {
 	bool sunnyscreen;	/* outdoor (sunlight) mode */
 	u32 lut_mode;		/* panel color mode, DSI_CMD_SET_LUT0 + n */
 	bool hbm_enabled;	/* HBM requested through sysfs */
+	enum msm_dim_layer_type dimlayer_type;
 
 	struct brightness_alpha_pair *fod_dim_lut;
 	u32 fod_dim_lut_count;
@@ -373,6 +374,8 @@ int dsi_panel_set_doze_backlight(struct dsi_panel *panel, u32 bl_lvl);
 int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable);
 int dsi_panel_set_lut_mode(struct dsi_panel *panel, u32 mode);
 u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel);
+enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
+						  enum msm_dim_layer_type type);
 #endif
 
 #endif /* _DSI_PANEL_H_ */
