@@ -895,6 +895,16 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	if (panel->type == EXT_BRIDGE)
 		return 0;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	/* Keep HW backlight above threshold if:
+	 * - DC dimming is enabled by user
+	 * - requested backlight level is not zero
+	 * - panel is not in doze mode or HBM
+	 */
+	if (panel->dc_dimming && bl_lvl && !panel->doze && !panel->hbm)
+		bl_lvl = max(bl->bl_dc_thresh, bl_lvl);
+#endif
+
 	pr_debug("backlight type:%d lvl:%d\n", bl->type, bl_lvl);
 	switch (bl->type) {
 	case DSI_BACKLIGHT_WLED:
@@ -4846,15 +4856,16 @@ static int __dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 #endif
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->hbm = mode;
 	dsi_panel_set_backlight(panel, mode ? panel->bl_config.bl_max_level :
 					      panel->bl_config.bl_scaled);
 #else
 	// After HBM being reset, panel needs to know what the brightness
 	// level was before. Inform panel about it.
 	dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
-#endif
 
 	panel->hbm = mode;
+#endif
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	if (!mode && panel->hbm_from_doze) {
 		panel->hbm_from_doze = false;
@@ -4892,6 +4903,25 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 }
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
+static int dsi_panel_adj_dc_backlight(struct dsi_panel *panel, bool status)
+{
+	u32 bl_lvl = dsi_panel_get_backlight(panel);
+	int rc;
+
+	/* HBM runs at a fixed level and doze ignores the backlight */
+	if (panel->hbm || panel->doze || !bl_lvl)
+		return 0;
+
+	if (status)
+		bl_lvl = max(bl_lvl, panel->bl_config.bl_dc_thresh);
+
+	rc = dsi_panel_update_backlight(panel, bl_lvl);
+	if (rc)
+		pr_err("Failed to update backlight\n");
+
+	return rc;
+}
+
 enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 						  enum msm_dim_layer_type type)
 {
@@ -4918,6 +4948,11 @@ enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 		/* Switch-off HBM if it is not requested by userspace */
 		if (!panel->hbm_enabled && panel->hbm)
 			__dsi_panel_set_hbm(panel, false);
+	}
+	else if (panel->dimlayer_type == MSM_DIM_LAYER_TOP ||
+		 type == MSM_DIM_LAYER_TOP) {
+		/* Switching DC dimming on or off. Adjust backlight.  */
+		dsi_panel_adj_dc_backlight(panel, panel->dc_dimming);
 	}
 
 	/* Swap new status with previous one */
