@@ -259,6 +259,7 @@ struct dsi_panel {
 
 	struct brightness_alpha_pair *dc_dim_lut;
 	u32 dc_dim_lut_count;
+	u32 dc_dim_alpha;
 	bool dc_dimming;
 #endif
 
@@ -400,7 +401,8 @@ static inline void dsi_panel_set_dc_dimming(struct dsi_panel *panel,
 	dsi_panel_release_panel_lock(panel);
 }
 enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
-						  enum msm_dim_layer_type type);
+						  enum msm_dim_layer_type type,
+						  u32 alpha);
 #endif
 
 #endif /* _DSI_PANEL_H_ */
