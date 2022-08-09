@@ -4994,6 +4994,50 @@ static DEVICE_ATTR(fod_ui, 0444,
 			dsi_display_fod_ui_show,
 			NULL);
 
+static ssize_t dc_dimming_show(struct device *dev,
+			       struct device_attribute *attr,
+			       char *buf)
+{
+	struct dsi_display *display;
+
+	display = dev_get_drvdata(dev);
+	if (!display) {
+		pr_err("Invalid display\n");
+		return -EINVAL;
+	}
+
+	return snprintf(buf, PAGE_SIZE, "%d\n",
+			dsi_panel_get_dc_dimming(display->panel));
+}
+
+static ssize_t dc_dimming_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct dsi_display *display;
+	bool status;
+	int rc;
+
+	display = dev_get_drvdata(dev);
+	if (!display) {
+		pr_err("Invalid display\n");
+		return -EINVAL;
+	}
+
+	rc = kstrtobool(buf, &status);
+	if (rc) {
+		pr_err("%s: kstrtobool failed. rc=%d\n", __func__, rc);
+		return rc;
+	}
+
+	dsi_panel_set_dc_dimming(display->panel, status);
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(dc_dimming);
+
+/* UDFPS pressed layer shown with HBM on, tell userspace */
 void dsi_display_set_fod_ui(struct dsi_display *display, bool status)
 {
 	struct device *dev = &display->pdev->dev;
@@ -5009,6 +5053,7 @@ static struct attribute *vendor_features_fs_attrs[] = {
 	&dev_attr_sunnyscreen.attr,
 	&dev_attr_lut.attr,
 	&dev_attr_fod_ui.attr,
+	&dev_attr_dc_dimming.attr,
 #endif
 	NULL,
 };
