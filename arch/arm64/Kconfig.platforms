@@ -362,4 +362,10 @@ config MACH_MEIZU_SDM845
 	  This enables support for Meizu SDM845-based smartphones,
 	  like Meizu 16th and Meizu 16th Plus.
 
+config MACH_MEIZU_M1892
+	bool "Build device tree for Meizu 16th Plus (m1892)"
+	depends on MACH_MEIZU_SDM845
+	help
+	  Select this to build the m1892 device tree.
+
 endmenu

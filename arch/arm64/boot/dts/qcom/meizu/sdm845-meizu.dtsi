@@ -12,3 +12,7 @@
  */
 
 #include "builtin/common.dtsi"
+
+#ifdef MZ_M1892
+#include "m1892-builtin.dtsi"
+#endif
