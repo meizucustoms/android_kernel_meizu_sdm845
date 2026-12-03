@@ -1,0 +1,105 @@
+&dsi_sofef00m_amoled_cmd_display {
+	pinctrl-0 = <&sde_dsi_active &sde_dsi_ap_active &sde_te_active>;
+	pinctrl-1 = <&sde_dsi_suspend &sde_dsi_ap_suspend &sde_te_suspend>;
+};
+
+&qupv3_se5_i2c {
+	status = "ok";
+	qcom,clk-freq-out = <100000>;
+
+	synaptics_dsx@20 {
+		compatible = "synaptics,dsx-i2c";
+		reg = <0x20>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 0x0>;
+
+		avdd-supply = <&pm8998_l28>;
+		vdd-supply = <&pm8998_l14>;
+		synaptics,pwr-reg-name = "avdd";
+		synaptics,bus-reg-name = "vdd";
+
+		synaptics,irq-gpio = <&tlmm 125 0x2008>;
+		synaptics,reset-gpio = <&tlmm 126 0x0>;
+		synaptics,irq-on-state = <0>;
+		synaptics,reset-on-state = <0>;
+		synaptics,power-delay-ms = <2>;
+		synaptics,reset-delay-ms = <50>;
+		synaptics,reset-active-ms = <10>;
+
+		pinctrl-names = "pmx_ts_active", "pmx_ts_suspend", "pmx_ts_release";
+		pinctrl-0 = <&tp_pins_tp_eint_as_int>;
+		pinctrl-1 = <&tp_pins_tp_eint_as_int>;
+		pinctrl-2 = <&tp_pins_tp_eint_as_int>;
+	};
+};
+
+&qupv3_se12_i2c {
+	status = "ok";
+	qcom,clk-freq-out = <1000000>;
+
+	dw7914@59 {
+		compatible = "meizu,dw7914";
+		reg = <0x59>;
+		dw7914,irq-gpio = <&tlmm 135 0x0>;
+		dw7914,en-gpio = <&tlmm 44 0x0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&haptic_default>;
+	};
+};
+
+&pmi8998_charger {
+	qcom,fcc-max-ua = <4200000>;
+};
+
+&pmi8998_fg {
+	qcom,fg-rsense-sel = <2>;
+};
+
+&switch_charger {
+	fusb_irq-gpio = <&tlmm 40 0x0>;
+	interrupt-parent = <&tlmm>;
+	interrupts = <40 0x3>;
+	interrupt-names = "fusb_irq";
+	pinctrl-names = "default";
+	pinctrl-0 = <&fusb_irq_pin_input>;
+};
+
+&pm8998_gpios {
+	smb1355_stat_gpio {
+		smb1355_stat_default: smb1355_stat_default {
+			pins = "gpio18";
+			function = "normal";
+			input-enable;
+			bias-pull-up;
+			power-source = <0>;
+		};
+	};
+
+	key_home {
+		key_home_default: key_home_default {
+			pins = "gpio5";
+			function = "normal";
+			input-enable;
+			bias-pull-up;
+			power-source = <0>;
+		};
+	};
+};
+
+&smb1355_0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&smb1355_stat_default>;
+};
+
+&smb1355_1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&smb1355_stat_default>;
+};
+
+&gpio_keys {
+	pinctrl-0 = <&key_home_default &key_vol_up_default>;
+};
+
+&ibat_vhigh {
+	temperature = <6400>;
+};

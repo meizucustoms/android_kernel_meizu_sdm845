@@ -44,6 +44,7 @@
 	};
 };
 
+#ifndef MZ_M1892
 &qupv3_se7_i2c {
 	status = "ok";
 	qcom,clk-freq-out = <1000000>;
@@ -59,6 +60,7 @@
 		pinctrl-0 = <&haptic_default>;
 	};
 };
+#endif
 
 &gpio_keys {
 	pinctrl-0 = <&key_vol_up_default>;

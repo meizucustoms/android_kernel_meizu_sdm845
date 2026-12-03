@@ -41,7 +41,13 @@
     };
 };
 
-&qupv3_se14_i2c {
+#ifdef MZ_M1892
+#define MZ_CAM_PMIC_I2C qupv3_se4_i2c
+#else
+#define MZ_CAM_PMIC_I2C qupv3_se14_i2c
+#endif
+
+&MZ_CAM_PMIC_I2C {
     status = "ok";
 
     twl80125@50 {
