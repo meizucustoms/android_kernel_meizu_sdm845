@@ -361,4 +361,10 @@ config MACH_MEIZU_SDM845
 	help
 	  This enables support for Meizu SDM845-based smartphones
 
+config MACH_MEIZU_M1892
+	bool "Specific changes for m1892"
+	depends on MACH_MEIZU_SDM845
+	help
+	  Select this to build the m1892 device tree.
+
 endmenu

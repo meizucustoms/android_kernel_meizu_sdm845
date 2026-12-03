@@ -1,0 +1,72 @@
+/*
+ * Copyright (c) 2024, MeizuCustoms enthusiasts
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "overlay/dsi-panel-sofef00m-amoled-fhd-cmd-m1882.dtsi"
+#include "sdm845-meizu-overlay.dtsi"
+
+&dsi_sofef00m_amoled_cmd_display {
+	pinctrl-0 = <&sde_dsi_active &sde_te_active>;
+	pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
+};
+
+&qupv3_se5_i2c {
+	status = "ok";
+
+	nq@49 {
+		compatible = "st,fts";
+		reg = <0x49>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 0x00>;
+		avdd-supply = <&pm8998_l28>;
+		vdd-supply = <&pm8998_l14>;
+		st,regulator_avdd = "avdd";
+		st,regulator_dvdd = "vdd";
+		st,irq-gpio = <&tlmm 125 0x0>;
+		st,reset-gpio = <&tlmm 126 0x0>;
+		pinctrl-names = "tp_int";
+		pinctrl-0 = <&tp_pins_tp_eint_as_int>;
+	};
+};
+
+&qupv3_se7_i2c {
+	status = "ok";
+	qcom,clk-freq-out = <1000000>;
+
+	aw8691@5a {
+		compatible = "awinic,aw869x_haptic";
+		reg = <0x5a>;
+
+		reset-gpio = <&tlmm 44 0x0>;
+		irq-gpio = <&tlmm 69 0x0>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&haptic_default>;
+	};
+};
+
+&pmi8998_charger {
+	qcom,fcc-max-ua = <2950000>;
+};
+
+&pmi8998_fg {
+	qcom,fg-rsense-sel = <0>;
+};
+
+&mtp_batterydata {
+	#include "overlay/battery-3511331-meizu-m1882gy-3010mah-averaged-masterslave-jun4th2018.dtsi"
+	#include "overlay/battery-3511331-meizu-m1882atl-3010mah-averaged-masterslave-jun4th2018.dtsi"
+};
+
+&gpio_keys {
+	pinctrl-0 = <&key_vol_up_default>;
+};
