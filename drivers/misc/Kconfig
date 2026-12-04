@@ -400,6 +400,11 @@ config MEIZU_CLASS
 	bool "Meizu /sys/class/meizu"
 	default y if MACH_MEIZU_SDM845
 
+config MEIZU_FPSPI
+	tristate "Meizu in-display fingerprint control (fpspi)"
+	depends on MEIZU_CLASS && DRM_MSM
+	default y if MACH_MEIZU_SDM845
+
 config HMC6352
 	tristate "Honeywell HMC6352 compass"
 	depends on I2C
