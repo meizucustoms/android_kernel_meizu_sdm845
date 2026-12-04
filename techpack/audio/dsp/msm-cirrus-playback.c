@@ -56,6 +56,7 @@ static int cirrus_fb_port_ctl;
 static int cirrus_fb_ext_conf_sel;
 static int cirrus_ff_chan_swap_sel;
 static int cirrus_ff_chan_swap_dur = 48;
+static int cirrus_ff_vol_attn_sel;
 static int cirrus_sp_ff_port_started;
 static int cirrus_fb_port = AFE_PORT_ID_QUATERNARY_MI2S_TX;
 static int cirrus_ff_port = AFE_PORT_ID_QUATERNARY_MI2S_RX;
@@ -325,7 +326,7 @@ int msm_crus_send_chan_swap(int config)
 
 	data.data2 = cirrus_ff_chan_swap_dur;
 
-	crus_afe_set_param(cirrus_ff_port, CIRRUS_SP,
+	return crus_afe_set_param(cirrus_ff_port, CIRRUS_SP,
 			   CRUS_PARAM_RX_CHANNEL_SWAP,
 			   sizeof(struct crus_dual_data_t), &data);
 }
@@ -483,8 +484,56 @@ static int msm_routing_crus_chan_swap(struct snd_kcontrol *kcontrol,
 	pr_debug("Starting Cirrus SP Channel Swap function call %d\n",
 		 crus_set);
 
+	if (crus_set < 0 || crus_set > 1)
+		return -EINVAL;
+
+	mutex_lock(&crus_sp_lock);
 	cirrus_ff_chan_swap_sel = crus_set;
-	msm_crus_send_chan_swap(cirrus_ff_chan_swap_sel);
+	if (cirrus_sp_ff_port_started)
+		msm_crus_send_chan_swap(cirrus_ff_chan_swap_sel);
+	mutex_unlock(&crus_sp_lock);
+	return 0;
+}
+
+static int msm_routing_crus_vol_attn(struct snd_kcontrol *kcontrol,
+				     struct snd_ctl_elem_value *ucontrol)
+{
+	const int crus_set = ucontrol->value.integer.value[0];
+	struct crus_dual_data_t data;
+
+	pr_debug("Starting Cirrus SP Volume Attenuation function call %d\n",
+		 crus_set);
+
+	switch (crus_set) {
+	case 0: /* 0dB */
+		data.data1 = 0x7FFFFFFF;
+		break;
+	case 1: /* -18dB */
+		data.data1 = 0x0F5C28F6;
+		break;
+	case 2: /* -24dB */
+		data.data1 = 0x07AE147B;
+		break;
+	default:
+		return -EINVAL;
+	}
+	data.data2 = data.data1;
+
+	mutex_lock(&crus_sp_lock);
+	cirrus_ff_vol_attn_sel = crus_set;
+	if (cirrus_sp_ff_port_started)
+		crus_afe_set_param(cirrus_ff_port, CIRRUS_SP,
+				   CRUS_PARAM_RX_SET_ATTENUATION,
+				   sizeof(struct crus_dual_data_t), &data);
+	mutex_unlock(&crus_sp_lock);
+	return 0;
+}
+
+static int msm_routing_crus_vol_attn_get(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] = cirrus_ff_vol_attn_sel;
+
 	return 0;
 }
 
@@ -535,6 +584,8 @@ static char const *crus_en_text[] = {"Config SP Disable", "Config SP Enable"};
 
 static char const *crus_chan_swap_text[] = {"LR", "RL"};
 
+static char const *crus_vol_attn_text[] = {"0dB", "-18dB", "-24dB"};
+
 static const struct soc_enum cirrus_fb_controls_enum[] = {
 	SOC_ENUM_SINGLE_EXT(5, cirrus_fb_port_text),
 };
@@ -551,6 +602,10 @@ static const struct soc_enum crus_chan_swap_enum[] = {
 	SOC_ENUM_SINGLE_EXT(2, crus_chan_swap_text),
 };
 
+static const struct soc_enum crus_vol_attn_enum[] = {
+	SOC_ENUM_SINGLE_EXT(3, crus_vol_attn_text),
+};
+
 static const struct snd_kcontrol_new crus_mixer_controls[] = {
 	SOC_ENUM_EXT("Cirrus SP FBPort", cirrus_fb_controls_enum[0],
 		msm_routing_cirrus_fbport_get, msm_routing_cirrus_fbport_put),
@@ -563,6 +618,8 @@ static const struct snd_kcontrol_new crus_mixer_controls[] = {
 	SOC_SINGLE_EXT("Cirrus SP Channel Swap Duration", SND_SOC_NOPM, 0,
 		MAX_CHAN_SWAP_SAMPLES, 0, msm_routing_crus_chan_swap_dur_get,
 		msm_routing_crus_chan_swap_dur),
+	SOC_ENUM_EXT("Cirrus SP Volume Attenuation", crus_vol_attn_enum[0],
+		msm_routing_crus_vol_attn_get, msm_routing_crus_vol_attn),
 };
 
 void msm_crus_pb_add_controls(struct snd_soc_platform *platform)
