@@ -72,6 +72,7 @@
 #include "fts_lib/ftsFlash.h"
 #include "fts_lib/ftsFrame.h"
 #include "fts_lib/ftsGesture.h"
+#include <linux/input/mz_gesture.h>
 #include "fts_lib/ftsTest.h"
 #include "fts_lib/ftsTime.h"
 #include "fts_lib/ftsTool.h"
@@ -2149,7 +2150,7 @@ static void fts_key_event_handler(struct fts_ts_info *info,
 }
 #endif
 
-#ifdef GESTURE_MODE
+#if defined(GESTURE_MODE) && !defined(CONFIG_TOUCHSCREEN_MZ_GESTURE)
 /**
  * Event handler for gesture events (EVT_TYPE_USER_GESTURE)
  * Handle gesture events and simulate the click on a different button for any gesture detected (@link gesture_opt Gesture IDs @endlink)
@@ -2288,6 +2289,87 @@ gesture_done:
 }
 #endif
 
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+/* FW gesture IDs -> Meizu gesture key codes */
+static const u16 fts_mz_gesture_map[] = {
+	[GEST_ID_UP_1F]		= MZ_GS_SWIPE_Y_UP,
+	[GEST_ID_DOWN_1F]	= MZ_GS_SWIPE_Y_DOWN,
+	[GEST_ID_LEFT_1F]	= MZ_GS_SWIPE_X_LEFT,
+	[GEST_ID_RIGHT_1F]	= MZ_GS_SWIPE_X_RIGHT,
+	[GEST_ID_DBLTAP]	= MZ_GS_DOUBLE_TAP,
+	[GEST_ID_O]		= MZ_GS_UNICODE_O,
+	[GEST_ID_C]		= MZ_GS_UNICODE_C,
+	[GEST_ID_M]		= MZ_GS_UNICODE_M,
+	[GEST_ID_W]		= MZ_GS_UNICODE_W,
+	[GEST_ID_E]		= MZ_GS_UNICODE_E,
+	[GEST_ID_V]		= MZ_GS_UNICODE_V_UP,
+	[GEST_ID_S]		= MZ_GS_UNICODE_S,
+	[GEST_ID_Z]		= MZ_GS_UNICODE_Z,
+};
+
+#define FTS_FOD_AUTO_RELEASE_MS	2000
+
+static void fts_fod_work(struct work_struct *work)
+{
+	struct fts_ts_info *info = container_of(to_delayed_work(work),
+						struct fts_ts_info, fod_work);
+
+	mutex_lock(&info->input_report_mutex);
+	if (info->fod_status) {
+		info->fod_status = 0;
+		mz_gesture_fod_report(info->input_dev, false);
+	}
+	mutex_unlock(&info->input_report_mutex);
+}
+
+static void fts_fod_release(struct fts_ts_info *info)
+{
+	cancel_delayed_work_sync(&info->fod_work);
+	fts_fod_work(&info->fod_work.work);
+}
+
+static void fts_fod_event(struct fts_ts_info *info, unsigned char state)
+{
+	if (state > 1)
+		return;
+
+	mutex_lock(&info->input_report_mutex);
+	if (info->sensor_sleep && state) {
+		/* The FW only reports the touch down while in gesture mode */
+		info->fod_status = 1;
+		mz_gesture_fod_report(info->input_dev, true);
+		queue_delayed_work(system_wq, &info->fod_work,
+				   msecs_to_jiffies(FTS_FOD_AUTO_RELEASE_MS));
+	} else {
+		if (!state)
+			cancel_delayed_work(&info->fod_work);
+		info->fod_status = state;
+		mz_gesture_fod_report(info->input_dev, state);
+	}
+	mutex_unlock(&info->input_report_mutex);
+}
+
+static void fts_mz_gesture_event_handler(struct fts_ts_info *info,
+					 unsigned char *event)
+{
+	unsigned char id = event[2];
+
+	logError(0, "%s %s: gesture event data: %02X %02X %02X %02X\n", tag,
+		 __func__, event[0], event[1], event[2], event[3]);
+
+	if (id == GEST_ID_LONG_PRESS) {
+		fts_fod_event(info, event[3]);
+		return;
+	}
+
+	if (id < ARRAY_SIZE(fts_mz_gesture_map) && fts_mz_gesture_map[id])
+		mz_gesture_report(info->input_dev, fts_mz_gesture_map[id]);
+	else
+		logError(1, "%s %s: unhandled gesture ID %02X\n", tag,
+			 __func__, id);
+}
+#endif
+
 /**
  * Event handler for user report events (EVT_ID_USER_REPORT)
  * Handle user events reported by the FW due to some interaction triggered by an external user (press keys, perform gestures, etc.)
@@ -2313,7 +2395,11 @@ static void fts_user_report_event_handler(struct fts_ts_info *info,
 		}
 		break;
 
-#ifdef GESTURE_MODE
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	case EVT_TYPE_USER_GESTURE:
+		fts_mz_gesture_event_handler(info, event);
+		break;
+#elif defined(GESTURE_MODE)
 	case EVT_TYPE_USER_GESTURE:
 		fts_gesture_event_handler(info, event);
 		break;
@@ -2779,6 +2865,32 @@ static int fts_mode_handler(struct fts_ts_info *info, int force)
 		logError(0, "%s %s: Sense OFF! \n", tag, __func__);
 		ret = setScanMode(SCAN_MODE_ACTIVE, 0x00);
 		res |= ret;
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+		/*
+		 * Arm every gesture and FOD in the FW, the gesture
+		 * hub decides what reaches userspace.
+		 */
+		settings[0] = 0xff;
+		settings[1] = 0xff;
+		settings[2] = 0xff;
+		settings[3] = 0x01;
+		ret = setFeatures(FEAT_SEL_GESTURE, settings, 4);
+		if (ret < OK)
+			logError(1, "%s %s: error enabling gestures! ERROR %08X\n",
+				 tag, __func__, ret);
+		res = enterGestureMode(isSystemResettedDown());
+		if (res >= OK) {
+			if (!info->irq_wake &&
+			    !enable_irq_wake(info->client->irq))
+				info->irq_wake = true;
+			fromIDtoMask(FEAT_SEL_GESTURE, (u8 *)&info->mode,
+				     sizeof(info->mode));
+			MODE_LOW_POWER(info->mode, 0);
+		} else {
+			logError(1, "%s %s: enterGestureMode failed! ERROR %08X\n",
+				 tag, __func__, res);
+		}
+#else
 		if (info->gesture_enabled == 1) {
 			logError(0, "%s %s: enter in gesture mode ! \n", tag,
 				 __func__);
@@ -2794,11 +2906,26 @@ static int fts_mode_handler(struct fts_ts_info *info, int force)
 					 tag, __func__, res);
 			}
 		}
+#endif
 		setSystemResetedDown(0);
 		break;
 
 	case 1:
 		logError(0, "%s %s: Screen ON... \n", tag, __func__);
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+		if (info->irq_wake) {
+			disable_irq_wake(info->client->irq);
+			info->irq_wake = false;
+		}
+		settings[0] = 0x00;
+		settings[1] = 0x00;
+		settings[2] = 0x00;
+		settings[3] = 0x01;
+		ret = setFeatures(FEAT_SEL_GESTURE, settings, 4);
+		if (ret < OK)
+			logError(1, "%s %s: error enabling FOD! ERROR %08X\n",
+				 tag, __func__, ret);
+#endif
 
 #ifdef GLOVE_MODE
 		if ((info->glove_enabled == FEAT_ENABLE && isSystemResettedUp())
@@ -2938,6 +3065,9 @@ static void fts_resume_work(struct work_struct *work)
 {
 	struct fts_ts_info *info;
 	info = container_of(work, struct fts_ts_info, resume_work);
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	fts_fod_release(info);
+#endif
 
 	info->resume_bit = 1;
 	fts_system_reset();
@@ -2956,6 +3086,9 @@ static void fts_suspend_work(struct work_struct *work)
 {
 	struct fts_ts_info *info;
 	info = container_of(work, struct fts_ts_info, suspend_work);
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	fts_fod_release(info);
+#endif
 
 	info->resume_bit = 0;
 	fts_mode_handler(info, 0);
@@ -3592,6 +3725,11 @@ static int fts_probe(struct spi_device *client)
 
 	input_set_capability(info->input_dev, EV_KEY, KEY_LEFTBRACE);
 	input_set_capability(info->input_dev, EV_KEY, KEY_RIGHTBRACE);
+#endif
+
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	mz_gesture_set_capabilities(info->input_dev);
+	INIT_DELAYED_WORK(&info->fod_work, fts_fod_work);
 #endif
 
 #ifdef PHONE_KEY

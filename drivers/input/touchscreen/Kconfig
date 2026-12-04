@@ -1373,6 +1373,12 @@ config TOUCHSCREEN_SYNAPTICS_DSX
 
           If unsure, say N.
 
+config TOUCHSCREEN_MZ_GESTURE
+	bool "Meizu touchscreen gesture support"
+	depends on MACH_MEIZU_SDM845
+	help
+	  Meizu touchscreen gesture and FOD wakeup support.
+
 source "drivers/input/touchscreen/synaptics_dsx/Kconfig"
 source "drivers/input/touchscreen/focaltech_touch/Kconfig"
 source "drivers/input/touchscreen/fts_521/Kconfig"
