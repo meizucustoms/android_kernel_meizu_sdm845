@@ -34,6 +34,7 @@
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
 #include <linux/meizu-sys.h>
+#include <linux/msm_drm_notify.h>
 
 static struct kobject *meizu_lcm_kobj;
 #endif
@@ -182,6 +183,12 @@ int dsi_display_set_backlight(void *display, u32 bl_lvl)
 	// Skip real-time backlight level changes in HBM mode.
 	if (panel->hbm) {
 		rc = 0;
+		goto error;
+	}
+
+	// 0x51 is ignored in HLPM, pick the matching doze level instead.
+	if (panel->doze) {
+		rc = dsi_panel_set_doze_backlight(panel, bl_lvl);
 		goto error;
 	}
 #endif
@@ -1088,6 +1095,28 @@ static bool dsi_display_get_cont_splash_status(struct dsi_display *display)
 	return true;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+/*
+ * SDE only sends blank notifications on full modesets. Tell touch about
+ * doze too, so it enters its gesture mode while AOD is shown.
+ */
+static void mz_display_notify_doze(struct dsi_display *display, int power_mode)
+{
+	int old_mode = display->mz_power_mode;
+	bool was_doze = old_mode == SDE_MODE_DPMS_LP1 ||
+			old_mode == SDE_MODE_DPMS_LP2;
+	bool is_doze = power_mode == SDE_MODE_DPMS_LP1 ||
+		       power_mode == SDE_MODE_DPMS_LP2;
+
+	display->mz_power_mode = power_mode;
+
+	if (old_mode == SDE_MODE_DPMS_ON && is_doze)
+		msm_drm_notify_blank(MSM_DRM_BLANK_POWERDOWN, 0);
+	else if (was_doze && power_mode == SDE_MODE_DPMS_ON)
+		msm_drm_notify_blank(MSM_DRM_BLANK_UNBLANK, 0);
+}
+#endif
+
 int dsi_display_set_power(struct drm_connector *connector,
 		int power_mode, void *disp)
 {
@@ -1106,10 +1135,19 @@ int dsi_display_set_power(struct drm_connector *connector,
 	case SDE_MODE_DPMS_LP2:
 		rc = dsi_panel_set_lp2(display->panel);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case SDE_MODE_DPMS_OFF:
+		/* The panel is being powered off, nothing to leave */
+		break;
+#endif
 	default:
 		rc = dsi_panel_set_nolp(display->panel);
 		break;
 	}
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	mz_display_notify_doze(display, power_mode);
+#endif
 	return rc;
 }
 
@@ -4868,8 +4906,49 @@ static DEVICE_ATTR(hbm, 0644,
 			dsi_display_hbm_show,
 			dsi_display_hbm_store);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static ssize_t dsi_display_sunnyscreen_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display || !display->panel)
+		return -EINVAL;
+
+	return snprintf(buf, PAGE_SIZE, "%d\n", display->panel->sunnyscreen);
+}
+
+static ssize_t dsi_display_sunnyscreen_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	bool enable;
+	int rc;
+
+	if (!display || !display->panel)
+		return -EINVAL;
+
+	rc = strtobool(buf, &enable);
+	if (rc)
+		return rc;
+
+	rc = dsi_panel_set_sunnyscreen(display->panel, enable);
+	if (rc)
+		return rc;
+
+	return count;
+}
+
+static DEVICE_ATTR(sunnyscreen, 0644,
+			dsi_display_sunnyscreen_show,
+			dsi_display_sunnyscreen_store);
+#endif
+
 static struct attribute *vendor_features_fs_attrs[] = {
 	&dev_attr_hbm.attr,
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	&dev_attr_sunnyscreen.attr,
+#endif
 	NULL,
 };
 static struct attribute_group vendor_features_fs_attrs_group = {

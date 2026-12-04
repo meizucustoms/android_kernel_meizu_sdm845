@@ -238,6 +238,12 @@ struct dsi_panel {
 	bool sync_broadcast_en;
 
 	bool hbm;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	bool doze;		/* panel in HLPM (AOD) */
+	bool doze_high;		/* HLPM high brightness level selected */
+	bool hbm_from_doze;	/* HBM interrupted HLPM, go back afterwards */
+	bool sunnyscreen;	/* outdoor (sunlight) mode */
+#endif
 
 	struct dsi_panel_exd_config exd_config;
 };
@@ -351,5 +357,9 @@ int dsi_panel_parse_esd_reg_read_configs(struct dsi_panel *panel,
 void dsi_panel_ext_bridge_put(struct dsi_panel *panel);
 
 int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+int dsi_panel_set_doze_backlight(struct dsi_panel *panel, u32 bl_lvl);
+int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable);
+#endif
 
 #endif /* _DSI_PANEL_H_ */
