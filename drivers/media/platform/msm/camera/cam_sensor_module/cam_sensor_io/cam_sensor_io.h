@@ -95,6 +95,11 @@ int32_t camera_io_dev_write(struct camera_io_master *io_master_info,
  * This API abstracts write functionality based on master type and
  * write flag for continuous write
  */
+#ifdef CONFIG_MACH_MEIZU_SDM845
+int32_t meizu_camera_io_dev_write(struct camera_io_master *io_master_info,
+	struct cam_sensor_i2c_reg_setting *write_setting);
+#endif
+
 int32_t camera_io_dev_write_continuous(struct camera_io_master *io_master_info,
 	struct cam_sensor_i2c_reg_setting *write_setting,
 	uint8_t cam_sensor_i2c_write_flag);
