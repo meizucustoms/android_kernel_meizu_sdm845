@@ -14,14 +14,14 @@
 &soc {
     meizu_fp: steller {
 		status = "okay";
-		compatible = "synaptics,fingerprint";
+		compatible = "meizu,fingerprint";
 		vdd_3p4-supply = <&fp_vdd_ldo>;
 		vdd_1p8-supply = <&fp_vio_ldo>;
-		synaptics,gpio-rest = <&tlmm 102 0x0>;
-		synaptics,gpio-ready = <&tlmm 121 0x0>;
-		synaptics,gp0-ctrl = <&tlmm 75 0x0>;
-		synaptics,gp1-ctrl = <&tlmm 76 0x0>;
-		synaptics,ts-in = <&tlmm 103 0x0>;
+		fp,gpio-rest = <&tlmm 102 0x0>;
+		fp,gpio-ready = <&tlmm 121 0x0>;
+		fp,gp0-ctrl = <&tlmm 75 0x0>;
+		fp,gp1-ctrl = <&tlmm 76 0x0>;
+		fp,ts-in = <&tlmm 103 0x0>;
 		pinctrl-names = "fp_reset_init", "fp_hbm_init";
 		pinctrl-0 = <&fp_reset_init>;
 		pinctrl-1 = <&fp_hbm_init>;
