@@ -852,6 +852,11 @@ report:
 		goto exit;
 	}
 
+	if (plug_type == MBHC_PLUG_TYPE_GND_MIC_SWAP) {
+		pr_info("%s: plug type is swap, report headphone\n", __func__);
+		plug_type = MBHC_PLUG_TYPE_HEADPHONE;
+	}
+
 	pr_debug("%s: Valid plug found, plug type %d wrk_cmpt %d btn_intr %d\n",
 			__func__, plug_type, wrk_complete,
 			mbhc->btn_press_intr);
