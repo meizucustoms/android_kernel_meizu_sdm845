@@ -527,6 +527,176 @@ static uint16_t cam_sensor_id_by_mask(struct cam_sensor_ctrl_t *s_ctrl,
 	return sensor_id;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+/*
+ * Meizu 16th / 16th Plus: the gyro used for OIS/EIS hangs off the SPI
+ * master of the cell-index 1 image sensor. The camera HAL starts and
+ * stops it with two private sensor opcodes.
+ */
+#define CAM_SENSOR_MEIZU_GYRO_START	0x203
+#define CAM_SENSOR_MEIZU_GYRO_STOP	0x204
+
+struct cam_sensor_ctrl_t *meizu_gyro_sensor_ctrl;
+static bool meizu_gyro_enabled;
+
+static struct cam_sensor_i2c_reg_array meizu_gyro_init[] = {
+	{ 0x0100, 0x00 }, { 0x3912, 0x00 }, { 0x3900, 0x01 }, { 0x3901, 0x01 },
+	{ 0x3909, 0x00 }, { 0x390a, 0x00 }, { 0x390b, 0x00 }, { 0x3902, 0x43 },
+	{ 0x3903, 0x02 }, { 0x3904, 0x03 }, { 0x3905, 0x00 }, { 0x3906, 0x01 },
+	{ 0x3907, 0x04 }, { 0x3908, 0x05 }, { 0x8954, 0x01 }, { 0x8955, 0x00 },
+	{ 0x8956, 0x00 }, { 0x8953, 0x00 }, { 0x8958, 0x00 }, { 0x8959, 0x00 },
+	{ 0x895a, 0x00 }, { 0x895c, 0x00 }, { 0x895d, 0x00 }, { 0x895e, 0x00 },
+	{ 0xb6d2, 0x0f }, { 0xb6d3, 0x3c }, { 0x8960, 0x00 }, { 0x8961, 0x00 },
+	{ 0x8962, 0x00 }, { 0x8964, 0x00 }, { 0x8965, 0x00 }, { 0x8966, 0x00 },
+};
+
+/* gyro register 0x6b (PWR_MGMT_1): reset, then wake up */
+static struct cam_sensor_i2c_reg_array meizu_gyro_init1[] = {
+	{ 0x3920, 0x6b }, { 0x3921, 0x80 }, { 0x3928, 0x01, 20000 },
+};
+
+static struct cam_sensor_i2c_reg_array meizu_gyro_init2[] = {
+	{ 0x3920, 0x6b }, { 0x3921, 0x01 }, { 0x3928, 0x01, 10000 },
+};
+
+static struct cam_sensor_i2c_reg_array meizu_gyro_init3[] = {
+	{ 0x3920, 0x1a }, { 0x3921, 0x00 }, { 0x3928, 0x01 },
+	{ 0x3920, 0x1b }, { 0x3921, 0x08 }, { 0x3928, 0x01 },
+	{ 0x3920, 0x1c }, { 0x3921, 0x10 }, { 0x3928, 0x01 },
+	{ 0x3920, 0x1d }, { 0x3921, 0x04 }, { 0x3928, 0x01 },
+	{ 0x3920, 0x6b }, { 0x3921, 0x41 }, { 0x3928, 0x01 },
+};
+
+static struct cam_sensor_i2c_reg_array meizu_gyro_on[] = {
+	{ 0x3920, 0x6b }, { 0x3921, 0x01 }, { 0x3928, 0x01, 10000 },
+};
+
+static struct cam_sensor_i2c_reg_array meizu_gyro_enable[] = {
+	{ 0x30ac, 0x01 }, { 0x3614, 0x00 },
+};
+
+static int cam_sensor_meizu_gyro_write(struct cam_sensor_ctrl_t *s_ctrl,
+	struct cam_sensor_i2c_reg_array *regs, unsigned int size)
+{
+	struct cam_sensor_i2c_reg_setting setting = {
+		.reg_setting = regs,
+		.size = size,
+		.addr_type = CAMERA_SENSOR_I2C_TYPE_WORD,
+		.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE,
+		.delay = 0,
+	};
+
+	return camera_io_dev_write(&s_ctrl->io_master_info, &setting);
+}
+
+static int cam_gyro_req_mgr(struct cam_sensor_ctrl_t *s_ctrl, bool enable)
+{
+	int rc;
+
+	if (!s_ctrl) {
+		CAM_ERR(CAM_SENSOR, "no gyro sensor");
+		return -EINVAL;
+	}
+
+	if (!enable) {
+		if (!meizu_gyro_enabled)
+			return 0;
+		rc = cam_sensor_power_down(s_ctrl);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "gyro sensor power down failed");
+			return -EINVAL;
+		}
+		meizu_gyro_enabled = false;
+		return 0;
+	}
+
+	if (meizu_gyro_enabled)
+		return 0;
+
+	rc = cam_sensor_power_up(s_ctrl);
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "gyro sensor power up failed");
+		return -EINVAL;
+	}
+
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_init,
+		ARRAY_SIZE(meizu_gyro_init));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro global init setting failed %d",
+			rc);
+		goto power_down;
+	}
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_init1,
+		ARRAY_SIZE(meizu_gyro_init1));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro global init1 setting failed %d",
+			rc);
+		goto power_down;
+	}
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_init2,
+		ARRAY_SIZE(meizu_gyro_init2));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro global init2 setting failed %d",
+			rc);
+		goto power_down;
+	}
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_init3,
+		ARRAY_SIZE(meizu_gyro_init3));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro global init3 setting failed %d",
+			rc);
+		goto power_down;
+	}
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_on,
+		ARRAY_SIZE(meizu_gyro_on));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro global on setting failed %d", rc);
+		goto power_down;
+	}
+	rc = cam_sensor_meizu_gyro_write(s_ctrl, meizu_gyro_enable,
+		ARRAY_SIZE(meizu_gyro_enable));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "cam gyro ois enable setting failed %d",
+			rc);
+		goto power_down;
+	}
+
+	meizu_gyro_enabled = true;
+	return 0;
+
+power_down:
+	cam_sensor_power_down(s_ctrl);
+	return -EINVAL;
+}
+
+static bool cam_sensor_meizu_gyro_cmd(struct cam_control *cmd, int *rc)
+{
+	struct cam_sensor_ctrl_t *g_ctrl = meizu_gyro_sensor_ctrl;
+	bool enable;
+
+	if (cmd->op_code == CAM_SENSOR_MEIZU_GYRO_START)
+		enable = true;
+	else if (cmd->op_code == CAM_SENSOR_MEIZU_GYRO_STOP)
+		enable = false;
+	else
+		return false;
+
+	if (!g_ctrl) {
+		*rc = -ENODEV;
+		return true;
+	}
+
+	mutex_lock(&g_ctrl->cam_sensor_mutex);
+	*rc = cam_gyro_req_mgr(g_ctrl, enable);
+	mutex_unlock(&g_ctrl->cam_sensor_mutex);
+	if (*rc < 0)
+		CAM_ERR(CAM_SENSOR, "cam gyro %s fail:%d",
+			enable ? "start" : "stop", *rc);
+
+	return true;
+}
+#endif
+
 void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	struct cam_sensor_power_ctrl_t *power_info =
@@ -540,6 +710,19 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 	cam_sensor_release_stream_rsc(s_ctrl);
 	cam_sensor_release_per_frame_resource(s_ctrl);
 	cam_sensor_power_down(s_ctrl);
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (meizu_gyro_enabled) {
+		if (s_ctrl == meizu_gyro_sensor_ctrl) {
+			/* already powered down above */
+			meizu_gyro_enabled = false;
+		} else if (meizu_gyro_sensor_ctrl) {
+			mutex_lock(&meizu_gyro_sensor_ctrl->cam_sensor_mutex);
+			cam_gyro_req_mgr(meizu_gyro_sensor_ctrl, false);
+			mutex_unlock(&meizu_gyro_sensor_ctrl->cam_sensor_mutex);
+		}
+	}
+#endif
 
 	rc = cam_destroy_device_hdl(s_ctrl->bridge_intf.device_hdl);
 	if (rc < 0)
@@ -609,6 +792,11 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			return -EINVAL;
 		}
 	}
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (cam_sensor_meizu_gyro_cmd(cmd, &rc))
+		return rc;
+#endif
 
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	switch (cmd->op_code) {

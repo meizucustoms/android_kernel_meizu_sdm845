@@ -312,6 +312,10 @@ static int32_t cam_sensor_driver_platform_probe(
 		INIT_LIST_HEAD(&(s_ctrl->i2c_data.per_frame[i].list_head));
 
 	s_ctrl->bridge_intf.device_hdl = -1;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (soc_info->index == 1)
+		meizu_gyro_sensor_ctrl = s_ctrl;
+#endif
 	s_ctrl->bridge_intf.ops.get_dev_info = cam_sensor_publish_dev_info;
 	s_ctrl->bridge_intf.ops.link_setup = cam_sensor_establish_link;
 	s_ctrl->bridge_intf.ops.apply_req = cam_sensor_apply_request;
