@@ -4688,9 +4688,14 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 		mz_panel_apply_lut(panel, panel->lut_mode);
 #endif
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	dsi_panel_set_backlight(panel, mode ? panel->bl_config.bl_max_level :
+					      panel->bl_config.bl_scaled);
+#else
 	// After HBM being reset, panel needs to know what the brightness
 	// level was before. Inform panel about it.
 	dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
+#endif
 
 	panel->hbm = mode;
 #ifdef CONFIG_MACH_MEIZU_SDM845
