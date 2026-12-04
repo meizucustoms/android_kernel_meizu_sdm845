@@ -396,6 +396,10 @@ config SENSORS_APDS990X
 	   To compile this driver as a module, choose M here: the
 	   module will be called apds990x. If unsure, say N here.
 
+config MEIZU_CLASS
+	bool "Meizu /sys/class/meizu"
+	default y if MACH_MEIZU_SDM845
+
 config HMC6352
 	tristate "Honeywell HMC6352 compass"
 	depends on I2C
