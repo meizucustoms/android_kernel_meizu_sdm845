@@ -32,6 +32,12 @@
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#include <linux/meizu-sys.h>
+
+static struct kobject *meizu_lcm_kobj;
+#endif
+
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
 #define NO_OVERRIDE -1
@@ -4882,6 +4888,14 @@ static int dsi_display_sysfs_init(struct dsi_display *display)
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	rc = sysfs_create_group(&dev->kobj,
 			&vendor_features_fs_attrs_group);
+
+	if (!rc && !meizu_lcm_kobj) {
+		meizu_lcm_kobj = meizu_sysfslink_get_kobj("lcm");
+		if (meizu_lcm_kobj &&
+		    sysfs_create_link(meizu_lcm_kobj, &dev->kobj, "display"))
+			pr_err("[%s] failed to link meizu lcm display\n",
+				display->name);
+	}
 #endif
 	pr_debug("[%s] dsi_display_sysfs_init:%d,panel mode:%d\n",
 		display->name, rc, display->panel->panel_mode);
