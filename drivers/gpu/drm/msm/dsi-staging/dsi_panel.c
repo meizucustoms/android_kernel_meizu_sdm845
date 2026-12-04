@@ -4191,7 +4191,7 @@ int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable)
 
 	/* SUNNYSCREEN_OFF restores 0x53, keep HBM if it is still wanted */
 	if (!enable && panel->hbm) {
-		u8 payload = 0xe8;
+		u8 payload = 0xe0;
 
 		mipi_dsi_dcs_write(&panel->mipi_device,
 				   MIPI_DCS_WRITE_CONTROL_DISPLAY, &payload, 1);
@@ -4667,13 +4667,18 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 		panel->hbm_from_doze = true;
 	}
 
-	if (mode || panel->sunnyscreen)
-#else
 	if (mode)
-#endif
+		payload[0] = 0xE0;
+	else if (panel->sunnyscreen)
 		payload[0] = 0xE8;
 	else
 		payload[0] = 0x28;
+#else
+	if (mode)
+		payload[0] = 0xE8;
+	else
+		payload[0] = 0x28;
+#endif
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	if (mode)
