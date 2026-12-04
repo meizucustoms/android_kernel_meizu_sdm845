@@ -403,6 +403,13 @@ config MEIZU_CLASS
 	  Creates /sys/class/meizu, which holds links to Meizu specific
 	  device nodes (flash, ...) used by the vendor userspace.
 
+config MEIZU_FPSPI
+	tristate "Meizu in-display fingerprint control (fpspi)"
+	depends on MEIZU_CLASS && DRM_MSM
+	default y if MACH_MEIZU_SDM845
+	help
+	  In-display fingerprint sensor control driver for /dev/fpspi.
+
 config HMC6352
 	tristate "Honeywell HMC6352 compass"
 	depends on I2C
