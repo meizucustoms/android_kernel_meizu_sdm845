@@ -3516,6 +3516,9 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	panel = kzalloc(sizeof(*panel), GFP_KERNEL);
 	if (!panel)
 		return ERR_PTR(-ENOMEM);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->lut_mode = 1;	/* "Standard", see MZ_LUT_DEFAULT */
+#endif
 
 	if (type == DSI_PANEL) {
 		panel->name = of_get_property(of_node,
@@ -4050,6 +4053,41 @@ error:
  */
 #define MZ_DOZE_HIGH_BL_THRESHOLD	200
 
+/*
+ * Panel color modes, selected in the DDIC gamut mapping (0xE2):
+ * 0 Dynamic, 1 Standard, 2 Photo, 3 Adaptive. The register is
+ * reset whenever the panel powers up or leaves HLPM.
+ */
+#define MZ_LUT_MODES			4
+#define MZ_LUT_DEFAULT			1
+
+/* Called with panel_lock held */
+static int mz_panel_apply_lut(struct dsi_panel *panel, u32 mode)
+{
+	int rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LUT0 + mode);
+
+	if (rc)
+		pr_err("[%s] failed to set LUT%u, rc=%d\n", panel->name, mode, rc);
+	return rc;
+}
+
+int dsi_panel_set_lut_mode(struct dsi_panel *panel, u32 mode)
+{
+	int rc = 0;
+
+	if (!panel || mode >= MZ_LUT_MODES)
+		return -EINVAL;
+
+	mutex_lock(&panel->panel_lock);
+	panel->lut_mode = mode;
+	/* Applied on panel on / doze exit, HBM keeps LUT0 until it ends */
+	if (panel->panel_initialized && !panel->doze && !panel->hbm)
+		rc = mz_panel_apply_lut(panel, mode);
+	mutex_unlock(&panel->panel_lock);
+
+	return rc;
+}
+
 static bool mz_panel_has_doze(struct dsi_panel *panel)
 {
 	return panel->cur_mode && panel->cur_mode->priv_info &&
@@ -4112,6 +4150,7 @@ static int mz_panel_exit_doze(struct dsi_panel *panel)
 		pr_err("[%s] failed to exit doze, rc=%d\n", panel->name, rc);
 	panel->doze = false;
 
+	mz_panel_apply_lut(panel, panel->lut_mode);
 	if (panel->sunnyscreen)
 		dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_SUNNYSCREEN_ON);
 	if (panel->bl_config.bl_scaled)
@@ -4463,6 +4502,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	panel->doze = false;
 	panel->hbm_from_doze = false;
+	mz_panel_apply_lut(panel, panel->lut_mode);
 	if (panel->sunnyscreen)
 		dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_SUNNYSCREEN_ON);
 #endif
@@ -4635,10 +4675,18 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 	else
 		payload[0] = 0x28;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (mode)
+		mz_panel_apply_lut(panel, 0);
+#endif
 	// Update HBM state
 	mipi_dsi_dcs_write(&panel->mipi_device,
 		MIPI_DCS_WRITE_CONTROL_DISPLAY,
 		payload, 1);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (!mode)
+		mz_panel_apply_lut(panel, panel->lut_mode);
+#endif
 
 	// After HBM being reset, panel needs to know what the brightness
 	// level was before. Inform panel about it.

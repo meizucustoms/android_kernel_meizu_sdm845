@@ -4942,12 +4942,50 @@ static ssize_t dsi_display_sunnyscreen_store(struct device *dev,
 static DEVICE_ATTR(sunnyscreen, 0644,
 			dsi_display_sunnyscreen_show,
 			dsi_display_sunnyscreen_store);
+
+static ssize_t dsi_display_lut_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display || !display->panel)
+		return -EINVAL;
+
+	return snprintf(buf, PAGE_SIZE, "%u\n", display->panel->lut_mode);
+}
+
+static ssize_t dsi_display_lut_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	u32 mode;
+	int rc;
+
+	if (!display || !display->panel)
+		return -EINVAL;
+
+	rc = kstrtou32(buf, 0, &mode);
+	if (rc)
+		return rc;
+
+	rc = dsi_panel_set_lut_mode(display->panel, mode);
+	if (rc)
+		return rc;
+
+	return count;
+}
+
+static DEVICE_ATTR(lut, 0644,
+			dsi_display_lut_show,
+			dsi_display_lut_store);
+static DEVICE_ATTR(DC_Enable, 0644,
 #endif
 
 static struct attribute *vendor_features_fs_attrs[] = {
 	&dev_attr_hbm.attr,
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	&dev_attr_sunnyscreen.attr,
+	&dev_attr_lut.attr,
 #endif
 	NULL,
 };
