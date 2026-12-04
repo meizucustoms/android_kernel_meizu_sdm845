@@ -120,6 +120,55 @@ int32_t camera_io_dev_write(struct camera_io_master *io_master_info,
 	}
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+/*
+ * Random write used by the Meizu actuator and OIS drivers: registers are
+ * written one at a time, and register 0xC4 (the ROHM AF driver lens
+ * position) carries bits 9:8 of the 10 bit position in the register address.
+ */
+int32_t meizu_camera_io_dev_write(struct camera_io_master *io_master_info,
+	struct cam_sensor_i2c_reg_setting *write_setting)
+{
+	struct cam_sensor_i2c_reg_array reg;
+	struct cam_sensor_i2c_reg_setting single;
+	int32_t rc = 0;
+	uint16_t i;
+
+	if (!write_setting || !io_master_info) {
+		CAM_ERR(CAM_SENSOR,
+			"Input parameters not valid ws: %pK ioinfo: %pK",
+			write_setting, io_master_info);
+		return -EINVAL;
+	}
+
+	if (!write_setting->reg_setting) {
+		CAM_ERR(CAM_SENSOR, "Invalid Register Settings");
+		return -EINVAL;
+	}
+
+	single = *write_setting;
+	single.reg_setting = &reg;
+	single.size = 1;
+
+	for (i = 0; i < write_setting->size; i++) {
+		reg = write_setting->reg_setting[i];
+		if (reg.reg_addr == 0xc4) {
+			reg.reg_addr = 0xc4 | ((reg.reg_data >> 8) & 0x3);
+			reg.reg_data &= 0xff;
+		}
+
+		rc = camera_io_dev_write(io_master_info, &single);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "meizu_camera_io_dev_write failed %d",
+				rc);
+			return -EINVAL;
+		}
+	}
+
+	return rc;
+}
+#endif
+
 int32_t camera_io_dev_write_continuous(struct camera_io_master *io_master_info,
 	struct cam_sensor_i2c_reg_setting *write_setting,
 	uint8_t cam_sensor_i2c_write_flag)
