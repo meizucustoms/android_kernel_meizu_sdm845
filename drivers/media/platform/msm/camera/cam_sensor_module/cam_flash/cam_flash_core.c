@@ -18,6 +18,7 @@
 #include "cam_res_mgr_api.h"
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
+#include "meizu_flash.h"
 
 static int cam_flash_prepare(struct cam_flash_ctrl *flash_ctrl,
 	bool regulator_enable)
@@ -27,6 +28,9 @@ static int cam_flash_prepare(struct cam_flash_ctrl *flash_ctrl,
 		.soc_private;
 	struct cam_soc_gpio_data *gpio_conf = soc_private->gpio_data;
 	int rc = 0;
+
+	if (meizu_flash_available())
+		return meizu_flash_prepare(flash_ctrl, regulator_enable);
 
 	if (!(flash_ctrl->switch_trigger)) {
 		CAM_ERR(CAM_FLASH, "Invalid argument");
@@ -170,7 +174,7 @@ int cam_flash_pmic_power_ops(struct cam_flash_ctrl *fctrl,
 {
 	int rc = 0;
 
-	if (!(fctrl->switch_trigger)) {
+	if (!(fctrl->switch_trigger) && !meizu_flash_available()) {
 		CAM_ERR(CAM_FLASH, "Invalid argument");
 		return -EINVAL;
 	}
@@ -444,6 +448,17 @@ static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 	soc_private = (struct cam_flash_private_soc *)
 		flash_ctrl->soc_info.soc_private;
 
+	if (meizu_flash_available()) {
+		if (op == CAMERA_SENSOR_FLASH_OP_FIRELOW)
+			return meizu_flash_fire(flash_ctrl,
+				MEIZU_FLASH_MODE_TORCH);
+		if (op == CAMERA_SENSOR_FLASH_OP_FIREHIGH)
+			return meizu_flash_fire(flash_ctrl,
+				MEIZU_FLASH_MODE_FLASH);
+		CAM_ERR(CAM_FLASH, "Wrong Operation: %d", op);
+		return -EINVAL;
+	}
+
 	if (op == CAMERA_SENSOR_FLASH_OP_FIRELOW) {
 		cam_flash_set_gpios(flash_ctrl, true);
 		for (i = 0; i < flash_ctrl->torch_num_sources; i++) {
@@ -500,6 +515,9 @@ int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 		CAM_ERR(CAM_FLASH, "Flash control Null");
 		return -EINVAL;
 	}
+
+	if (meizu_flash_available())
+		return meizu_flash_off(flash_ctrl);
 
 	if (flash_ctrl->switch_trigger)
 		cam_res_mgr_led_trigger_event(flash_ctrl->switch_trigger,
