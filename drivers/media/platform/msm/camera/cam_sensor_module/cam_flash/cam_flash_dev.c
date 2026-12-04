@@ -16,6 +16,7 @@
 #include "cam_flash_soc.h"
 #include "cam_flash_core.h"
 #include "cam_common_util.h"
+#include "meizu_flash.h"
 
 static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		void *arg, struct cam_flash_private_soc *soc_private)
@@ -319,6 +320,18 @@ static int cam_flash_platform_remove(struct platform_device *pdev)
 	return 0;
 }
 
+static void cam_flash_platform_shutdown(struct platform_device *pdev)
+{
+	struct cam_flash_ctrl *fctrl = platform_get_drvdata(pdev);
+
+	if (!fctrl || !meizu_flash_available())
+		return;
+
+	mutex_lock(&fctrl->flash_mutex);
+	meizu_flash_shutdown(fctrl);
+	mutex_unlock(&fctrl->flash_mutex);
+}
+
 static int32_t cam_flash_i2c_driver_remove(struct i2c_client *client)
 {
 	int32_t rc = 0;
@@ -484,6 +497,7 @@ static int32_t cam_flash_platform_probe(struct platform_device *pdev)
 	mutex_init(&(fctrl->flash_mutex));
 
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
+	meizu_flash_sysfs_init(fctrl);
 	CAM_DBG(CAM_FLASH, "Probe success");
 	return rc;
 
@@ -584,6 +598,7 @@ MODULE_DEVICE_TABLE(of, cam_flash_dt_match);
 static struct platform_driver cam_flash_platform_driver = {
 	.probe = cam_flash_platform_probe,
 	.remove = cam_flash_platform_remove,
+	.shutdown = cam_flash_platform_shutdown,
 	.driver = {
 		.name = "CAM-FLASH-DRIVER",
 		.owner = THIS_MODULE,
