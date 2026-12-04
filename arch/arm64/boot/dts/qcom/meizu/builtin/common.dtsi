@@ -16,3 +16,20 @@
 #include "power.dtsi"
 #include "usb.dtsi"
 #include "misc.dtsi"
+
+/*
+ * The ROHM AF (BU64748GWZ) and OIS (BU63169) drivers hold SCL while they
+ * program their flash; without clock stretching every write to them hangs
+ * the CCI queue, so enable it in every I2C mode.
+ */
+&i2c_freq_100Khz {
+	hw-scl-stretch-en = <1>;
+};
+
+&i2c_freq_400Khz {
+	hw-scl-stretch-en = <1>;
+};
+
+&i2c_freq_1Mhz {
+	hw-scl-stretch-en = <1>;
+};

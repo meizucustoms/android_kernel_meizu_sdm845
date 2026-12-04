@@ -333,6 +333,13 @@ static int cam_ois_slaveInfo_pkt_parser(struct cam_ois_ctrl_t *o_ctrl,
 	return rc;
 }
 
+/* The BU63169 download port takes a sequential write */
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#define CAM_OIS_FW_WRITE_FLAG	0
+#else
+#define CAM_OIS_FW_WRITE_FLAG	1
+#endif
+
 static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 {
 	uint16_t                           total_bytes = 0;
@@ -396,7 +403,7 @@ static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 	}
 
 	rc = camera_io_dev_write_continuous(&(o_ctrl->io_master_info),
-		&i2c_reg_setting, 1);
+		&i2c_reg_setting, CAM_OIS_FW_WRITE_FLAG);
 	if (rc < 0) {
 		CAM_ERR(CAM_OIS, "OIS FW download failed %d", rc);
 		goto release_firmware;
@@ -406,6 +413,24 @@ static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 	page = NULL;
 	fw_size = 0;
 	release_firmware(fw);
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	{
+		uint32_t val = 0;
+
+		/* report the BU63169 program status, keep going */
+		if (camera_io_dev_read(&o_ctrl->io_master_info, 0x84f7, &val,
+			CAMERA_SENSOR_I2C_TYPE_WORD,
+			CAMERA_SENSOR_I2C_TYPE_WORD) == 0) {
+			CAM_INFO(CAM_OIS, "prog status: 0x%x", val);
+			if ((val & BIT(2)) && !camera_io_dev_read(
+				&o_ctrl->io_master_info, 0x84f6, &val,
+				CAMERA_SENSOR_I2C_TYPE_WORD,
+				CAMERA_SENSOR_I2C_TYPE_WORD))
+				CAM_INFO(CAM_OIS, "prog_ver: 0x%x", val);
+		}
+	}
+#endif
 
 	rc = request_firmware(&fw, fw_name_coeff, dev);
 	if (rc) {
@@ -441,7 +466,7 @@ static int cam_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 	}
 
 	rc = camera_io_dev_write_continuous(&(o_ctrl->io_master_info),
-		&i2c_reg_setting, 1);
+		&i2c_reg_setting, CAM_OIS_FW_WRITE_FLAG);
 	if (rc < 0)
 		CAM_ERR(CAM_OIS, "OIS FW download failed %d", rc);
 

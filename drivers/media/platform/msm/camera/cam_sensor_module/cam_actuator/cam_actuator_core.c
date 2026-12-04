@@ -19,6 +19,162 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#include <linux/firmware.h>
+#include <linux/vmalloc.h>
+
+/*
+ * The rear camera module of the Meizu 16th / 16th Plus uses a ROHM
+ * BU64748GWZ AF driver which needs its program and coefficient firmware
+ * uploaded after every power up.
+ */
+#define BU64748_FW_NAME		"bu64748gwz"
+#define BU64748_REG_PROG	0x80
+#define BU64748_REG_COEFF	0x88
+
+static int cam_actuator_meizu_write(struct cam_actuator_ctrl_t *a_ctrl,
+	uint32_t addr, uint32_t data,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type)
+{
+	struct cam_sensor_i2c_reg_array reg = {
+		.reg_addr = addr,
+		.reg_data = data,
+	};
+	struct cam_sensor_i2c_reg_setting setting = {
+		.reg_setting = &reg,
+		.size = 1,
+		.addr_type = addr_type,
+		.data_type = data_type,
+	};
+	int rc;
+
+	rc = camera_io_dev_write(&a_ctrl->io_master_info, &setting);
+	if (rc < 0)
+		CAM_ERR(CAM_ACTUATOR, "write 0x%x = 0x%x failed: %d",
+			addr, data, rc);
+
+	return rc;
+}
+
+static int cam_actuator_meizu_read(struct cam_actuator_ctrl_t *a_ctrl,
+	uint32_t addr, uint32_t *data)
+{
+	int rc;
+
+	rc = camera_io_dev_read(&a_ctrl->io_master_info, addr, data,
+		CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD);
+	if (rc < 0)
+		CAM_ERR(CAM_ACTUATOR, "read 0x%x failed: %d", addr, rc);
+
+	return rc;
+}
+
+static bool bu64748_fw_download = true;
+module_param(bu64748_fw_download, bool, 0644);
+MODULE_PARM_DESC(bu64748_fw_download, "Download the BU64748GWZ AF firmware");
+
+static int cam_actuator_meizu_load_fw(struct cam_actuator_ctrl_t *a_ctrl,
+	const char *name, uint32_t reg)
+{
+	struct cam_sensor_i2c_reg_setting setting = { 0 };
+	struct cam_sensor_i2c_reg_array *regs;
+	const struct firmware *fw = NULL;
+	size_t i, size;
+	int rc;
+
+	rc = request_firmware(&fw, name, a_ctrl->soc_info.dev);
+	if (rc) {
+		CAM_ERR(CAM_ACTUATOR, "Failed to locate %s", name);
+		return rc;
+	}
+
+	size = min_t(size_t, fw->size, U16_MAX);
+	regs = vzalloc(size * sizeof(*regs));
+	if (!regs) {
+		release_firmware(fw);
+		return -ENOMEM;
+	}
+
+	for (i = 0; i < size; i++) {
+		regs[i].reg_addr = reg;
+		regs[i].reg_data = fw->data[i];
+	}
+
+	setting.addr_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+	setting.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+	setting.delay = 0;
+
+	setting.reg_setting = regs;
+	setting.size = size;
+	rc = camera_io_dev_write_continuous(&a_ctrl->io_master_info,
+		&setting, 0);
+	if (rc < 0)
+		CAM_ERR(CAM_ACTUATOR, "%s download failed: %d", name, rc);
+
+	vfree(regs);
+	release_firmware(fw);
+
+	return rc;
+}
+
+static int cam_actuator_fw_download(struct cam_actuator_ctrl_t *a_ctrl)
+{
+	char name_prog[32] = { 0 }, name_coeff[32] = { 0 };
+	uint32_t val = 0;
+	int rc;
+
+	snprintf(name_coeff, sizeof(name_coeff), "%s.coeff", BU64748_FW_NAME);
+	snprintf(name_prog, sizeof(name_prog), "%s.prog", BU64748_FW_NAME);
+
+	/* reset the DSP and hold it for the download */
+	rc = cam_actuator_meizu_write(a_ctrl, 0x82ef, 0x0000,
+		CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD);
+	if (rc < 0)
+		return -EINVAL;
+	rc = cam_actuator_meizu_write(a_ctrl, 0x82ef, 0x8000,
+		CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD);
+	if (rc < 0)
+		return -EINVAL;
+
+	if (cam_actuator_meizu_read(a_ctrl, 0x825f, &val) < 0)
+		return -EINVAL;
+	CAM_INFO(CAM_ACTUATOR, "IC version: 0x%x", val);
+
+	rc = cam_actuator_meizu_load_fw(a_ctrl, name_prog, BU64748_REG_PROG);
+	if (rc)
+		return rc;
+
+	if (cam_actuator_meizu_read(a_ctrl, 0x84f7, &val) < 0)
+		return -EINVAL;
+	if (!(val & BIT(2))) {
+		CAM_ERR(CAM_ACTUATOR, "prog firmware download NG: 0x%x", val);
+		return -EINVAL;
+	}
+	if (cam_actuator_meizu_read(a_ctrl, 0x84f6, &val) < 0)
+		return -EINVAL;
+	CAM_INFO(CAM_ACTUATOR, "prog_ver: 0x%x, firmware download ok", val);
+
+	rc = cam_actuator_meizu_load_fw(a_ctrl, name_coeff, BU64748_REG_COEFF);
+	if (rc)
+		return rc;
+
+	if (cam_actuator_meizu_read(a_ctrl, 0x84cd, &val) < 0)
+		return -EINVAL;
+	CAM_INFO(CAM_ACTUATOR, "coeff_ver: 0x%x, firmware download ok", val);
+
+	/* start the DSP */
+	if (cam_actuator_meizu_write(a_ctrl, 0x8c, 0x01,
+		CAMERA_SENSOR_I2C_TYPE_BYTE, CAMERA_SENSOR_I2C_TYPE_BYTE) < 0)
+		return -EINVAL;
+	if (cam_actuator_meizu_write(a_ctrl, 0xf2, 200,
+		CAMERA_SENSOR_I2C_TYPE_BYTE, CAMERA_SENSOR_I2C_TYPE_WORD) < 0)
+		return -EINVAL;
+
+	return 0;
+}
+#endif
+
 int32_t cam_actuator_construct_default_power_setting(
 	struct cam_sensor_power_ctrl_t *power_info)
 {
@@ -569,6 +725,17 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 				return rc;
 			}
 			a_ctrl->cam_act_state = CAM_ACTUATOR_CONFIG;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+			if (a_ctrl->soc_info.index == 0 && bu64748_fw_download) {
+				/* without the DSP firmware only AF is lost */
+				rc = cam_actuator_fw_download(a_ctrl);
+				if (rc)
+					CAM_ERR(CAM_ACTUATOR,
+						"Failed actuator FW Download: %d",
+						rc);
+				rc = 0;
+			}
+#endif
 		}
 
 		rc = cam_actuator_apply_settings(a_ctrl,
