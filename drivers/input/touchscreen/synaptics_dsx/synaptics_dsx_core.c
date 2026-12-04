@@ -41,6 +41,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/input/synaptics_dsx.h>
 #include "synaptics_dsx_core.h"
+#include <linux/input/mz_gesture.h>
 #ifdef KERNEL_ABOVE_2_6_38
 #include <linux/input/mt.h>
 #endif
@@ -1198,6 +1199,216 @@ exit:
 	return touch_count;
 }
 
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+/* Meizu FW registers */
+#define MZ_SYN_GESTURE_DATA_ADDR	0x0008
+#define MZ_SYN_REPORT_CTRL_ADDR		0x001c
+#define MZ_SYN_GESTURE_EN_ADDR		0x0021
+#define MZ_SYN_GESTURE_EN_LEN		9
+#define MZ_SYN_SLIDE_DIR_ADDR		0x0418
+#define MZ_SYN_FOD_STATUS_ADDR		0x041b
+#define MZ_SYN_GESTURE_EN2_ADDR		0x041f
+#define MZ_SYN_FOD_AUTO_RELEASE_MS	2000
+
+static void synaptics_rmi4_mz_fod_work(struct work_struct *work)
+{
+	struct synaptics_rmi4_data *rmi4_data =
+			container_of(to_delayed_work(work),
+			struct synaptics_rmi4_data, mz_fod_work);
+
+	mutex_lock(&rmi4_data->rmi4_report_mutex);
+	if (rmi4_data->mz_fod_pressed) {
+		rmi4_data->mz_fod_pressed = false;
+		mz_gesture_fod_report(rmi4_data->input_dev, false);
+	}
+	mutex_unlock(&rmi4_data->rmi4_report_mutex);
+}
+
+static void synaptics_rmi4_mz_fod_release(struct synaptics_rmi4_data *rmi4_data)
+{
+	cancel_delayed_work_sync(&rmi4_data->mz_fod_work);
+	synaptics_rmi4_mz_fod_work(&rmi4_data->mz_fod_work.work);
+}
+
+/*
+ * Report finger on / off the fingerprint sensor.
+ * Returns 0 when the sensor is idle and nothing was reported.
+ */
+static int synaptics_rmi4_mz_fod_check(struct synaptics_rmi4_data *rmi4_data)
+{
+	unsigned char fod;
+	int retval;
+
+	retval = synaptics_rmi4_reg_read(rmi4_data, MZ_SYN_FOD_STATUS_ADDR,
+			&fod, sizeof(fod));
+	if (retval < 0)
+		return retval;
+
+	mutex_lock(&rmi4_data->rmi4_report_mutex);
+	if (fod == 1 && !rmi4_data->mz_fod_pressed) {
+		rmi4_data->mz_fod_pressed = true;
+		mz_gesture_fod_report(rmi4_data->input_dev, true);
+		/* The FW only reports the touch down while in gesture mode */
+		if (rmi4_data->suspend)
+			queue_delayed_work(system_wq, &rmi4_data->mz_fod_work,
+				msecs_to_jiffies(MZ_SYN_FOD_AUTO_RELEASE_MS));
+		retval = 1;
+	} else if (fod == 0 && rmi4_data->mz_fod_pressed) {
+		cancel_delayed_work(&rmi4_data->mz_fod_work);
+		rmi4_data->mz_fod_pressed = false;
+		mz_gesture_fod_report(rmi4_data->input_dev, false);
+		retval = 1;
+	} else {
+		retval = fod;
+	}
+	mutex_unlock(&rmi4_data->rmi4_report_mutex);
+
+	return retval;
+}
+
+static void synaptics_rmi4_mz_gesture_enable(struct synaptics_rmi4_data *rmi4_data)
+{
+	unsigned char en[MZ_SYN_GESTURE_EN_LEN];
+	unsigned char en2 = 0xff;
+	int retval;
+
+	retval = synaptics_rmi4_reg_read(rmi4_data, MZ_SYN_GESTURE_EN_ADDR,
+			en, sizeof(en));
+	if (retval < 0)
+		goto err;
+
+	/* Every gesture on, mask 0x80007f9f */
+	en[0] = 0x6b;
+	en[6] = 0x0f;
+	retval = synaptics_rmi4_reg_write(rmi4_data, MZ_SYN_GESTURE_EN_ADDR,
+			en, sizeof(en));
+	if (retval < 0)
+		goto err;
+
+	retval = synaptics_rmi4_reg_write(rmi4_data, MZ_SYN_GESTURE_EN2_ADDR,
+			&en2, sizeof(en2));
+	if (retval < 0)
+		goto err;
+
+	return;
+err:
+	dev_err(rmi4_data->pdev->dev.parent,
+			"%s: Failed to enable gestures\n", __func__);
+}
+
+static void synaptics_rmi4_mz_gesture_mode(struct synaptics_rmi4_data *rmi4_data,
+		bool enable)
+{
+	unsigned char ctrl[3];
+	int retval;
+
+	retval = synaptics_rmi4_reg_read(rmi4_data, MZ_SYN_REPORT_CTRL_ADDR,
+			ctrl, sizeof(ctrl));
+	if (retval >= 0) {
+		if (enable)
+			ctrl[2] |= F12_WAKEUP_GESTURE_MODE;
+		else
+			ctrl[2] &= ~F12_WAKEUP_GESTURE_MODE;
+		retval = synaptics_rmi4_reg_write(rmi4_data,
+				MZ_SYN_REPORT_CTRL_ADDR, ctrl, sizeof(ctrl));
+	}
+
+	if (retval < 0)
+		dev_err(rmi4_data->pdev->dev.parent,
+				"%s: Failed to set gesture mode\n", __func__);
+}
+
+static unsigned int synaptics_rmi4_mz_unicode(unsigned char c)
+{
+	switch (c) {
+	case 'e':
+		return MZ_GS_UNICODE_E;
+	case 'c':
+		return MZ_GS_UNICODE_C;
+	case 'w':
+		return MZ_GS_UNICODE_W;
+	case 'm':
+		return MZ_GS_UNICODE_M;
+	case 0x08:
+		return MZ_GS_UNICODE_O;
+	case 's':
+		return MZ_GS_UNICODE_S;
+	case 0x0a:
+		return MZ_GS_UNICODE_V_UP;
+	case 0xda:
+		return MZ_GS_UNICODE_V_DOWN;
+	case 0xea:
+		return MZ_GS_UNICODE_V_L;
+	case 0xfa:
+		return MZ_GS_UNICODE_V_R;
+	case 'z':
+		return MZ_GS_UNICODE_Z;
+	}
+
+	return 0;
+}
+
+static void synaptics_rmi4_mz_gesture(struct synaptics_rmi4_data *rmi4_data)
+{
+	unsigned char *gd = rmi4_data->gesture_detection;
+	unsigned int code = 0;
+	unsigned char dir;
+	int retval;
+
+	retval = synaptics_rmi4_reg_read(rmi4_data, MZ_SYN_GESTURE_DATA_ADDR,
+			gd, F12_GESTURE_DETECTION_LEN);
+	if (retval >= 0 && !gd[0] && !gd[1] && !gd[2])
+		retval = synaptics_rmi4_reg_read(rmi4_data,
+				MZ_SYN_GESTURE_DATA_ADDR,
+				gd, F12_GESTURE_DETECTION_LEN);
+	if (retval < 0) {
+		dev_err(rmi4_data->pdev->dev.parent,
+				"%s: Failed to read gesture data\n", __func__);
+		return;
+	}
+
+	dev_info(rmi4_data->pdev->dev.parent,
+			"%s: gesture data %02x %02x %02x %02x\n",
+			__func__, gd[0], gd[1], gd[2], gd[3]);
+
+	switch (gd[0]) {
+	case 0x03:
+		code = MZ_GS_DOUBLE_TAP;
+		break;
+	case 0x07:
+		retval = synaptics_rmi4_reg_read(rmi4_data,
+				MZ_SYN_SLIDE_DIR_ADDR, &dir, sizeof(dir));
+		if (retval < 0)
+			return;
+		switch (dir) {
+		case 0x41:
+			code = MZ_GS_SWIPE_X_RIGHT;
+			break;
+		case 0x42:
+			code = MZ_GS_SWIPE_X_LEFT;
+			break;
+		case 0x44:
+			code = MZ_GS_SWIPE_Y_DOWN;
+			break;
+		case 0x48:
+			code = MZ_GS_SWIPE_Y_UP;
+			break;
+		}
+		break;
+	case 0x08:
+	case 0x0a:
+		code = synaptics_rmi4_mz_unicode(gd[0]);
+		break;
+	default:
+		code = synaptics_rmi4_mz_unicode(gd[2]);
+		break;
+	}
+
+	if (code)
+		mz_gesture_report(rmi4_data->input_dev, code);
+}
+#endif
+
 static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 		struct synaptics_rmi4_fn *fhandler)
 {
@@ -1208,7 +1419,7 @@ static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 	unsigned char fingers_to_process;
 	unsigned char finger_status;
 	unsigned char size_of_2d_data;
-	unsigned char gesture_type;
+	unsigned char gesture_type __maybe_unused;
 	unsigned short data_addr;
 	int x;
 	int y;
@@ -1241,6 +1452,13 @@ static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 	extra_data = (struct synaptics_rmi4_f12_extra_data *)fhandler->extra;
 	size_of_2d_data = sizeof(struct synaptics_rmi4_f12_finger_data);
 
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	if (rmi4_data->suspend && rmi4_data->enable_wakeup_gesture) {
+		if (synaptics_rmi4_mz_fod_check(rmi4_data) == 0)
+			synaptics_rmi4_mz_gesture(rmi4_data);
+		return 0;
+	}
+#else
 	if (rmi4_data->suspend && rmi4_data->enable_wakeup_gesture) {
 		retval = synaptics_rmi4_reg_read(rmi4_data,
 				data_addr + extra_data->data4_offset,
@@ -1262,6 +1480,7 @@ static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 
 		return 0;
 	}
+#endif
 
 	/* Determine the total number of fingers to process */
 	if (extra_data->data15_size) {
@@ -1646,6 +1865,10 @@ static void synaptics_rmi4_report_touch(struct synaptics_rmi4_data *rmi4_data,
 	case SYNAPTICS_RMI4_F12:
 		touch_count_2d = synaptics_rmi4_f12_abs_report(rmi4_data,
 				fhandler);
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+		if (!rmi4_data->suspend)
+			synaptics_rmi4_mz_fod_check(rmi4_data);
+#endif
 
 		if (touch_count_2d)
 			rmi4_data->fingers_on_2d = true;
@@ -3297,6 +3520,10 @@ flash_prog_mode:
 		rmi4_data->enable_wakeup_gesture = WAKEUP_GESTURE;
 	else
 		rmi4_data->enable_wakeup_gesture = false;
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	/* Keep the FW in gesture mode while the panel is off */
+	rmi4_data->enable_wakeup_gesture = true;
+#endif
 
 	synaptics_rmi4_set_configured(rmi4_data);
 
@@ -3422,6 +3649,9 @@ static void synaptics_rmi4_set_params(struct synaptics_rmi4_data *rmi4_data)
 		set_bit(KEY_WAKEUP, rmi4_data->input_dev->keybit);
 		input_set_capability(rmi4_data->input_dev, EV_KEY, KEY_WAKEUP);
 	}
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	mz_gesture_set_capabilities(rmi4_data->input_dev);
+#endif
 }
 
 static int synaptics_rmi4_set_input_dev(struct synaptics_rmi4_data *rmi4_data)
@@ -4268,6 +4498,9 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 
 	mutex_init(&(rmi4_data->rmi4_reset_mutex));
 	mutex_init(&(rmi4_data->rmi4_report_mutex));
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	INIT_DELAYED_WORK(&rmi4_data->mz_fod_work, synaptics_rmi4_mz_fod_work);
+#endif
 	mutex_init(&(rmi4_data->rmi4_io_ctrl_mutex));
 	mutex_init(&(rmi4_data->rmi4_exp_init_mutex));
 	mutex_init(&(rmi4_data->rmi4_irq_enable_mutex));
@@ -4719,13 +4952,27 @@ static int synaptics_rmi4_suspend(struct device *dev)
 {
 	struct synaptics_rmi4_exp_fhandler *exp_fhandler;
 	struct synaptics_rmi4_data *rmi4_data = dev_get_drvdata(dev);
-	unsigned char device_ctrl;
+	unsigned char device_ctrl __maybe_unused;
 	const struct synaptics_dsx_board_data *bdata =
 			rmi4_data->hw_if->board_data;
 
 	if (rmi4_data->stay_awake)
 		return 0;
 
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	if (rmi4_data->enable_wakeup_gesture) {
+		if (rmi4_data->suspend)
+			return 0;
+		synaptics_rmi4_mz_fod_release(rmi4_data);
+		synaptics_rmi4_free_fingers(rmi4_data);
+		synaptics_rmi4_mz_gesture_mode(rmi4_data, true);
+		synaptics_rmi4_mz_gesture_enable(rmi4_data);
+		synaptics_rmi4_wakeup_gesture(rmi4_data, true);
+		if (!rmi4_data->mz_irq_wake && !enable_irq_wake(rmi4_data->irq))
+			rmi4_data->mz_irq_wake = true;
+		goto exit;
+	}
+#else
 	if (rmi4_data->enable_wakeup_gesture) {
 		if (rmi4_data->no_sleep_setting) {
 			synaptics_rmi4_reg_read(rmi4_data,
@@ -4742,6 +4989,7 @@ static int synaptics_rmi4_suspend(struct device *dev)
 		enable_irq_wake(rmi4_data->irq);
 		goto exit;
 	}
+#endif
 
 	if (!rmi4_data->suspend) {
 #ifdef SYNA_TDDI
@@ -4799,8 +5047,23 @@ static int synaptics_rmi4_resume(struct device *dev)
 		return 0;
 
 	if (rmi4_data->enable_wakeup_gesture) {
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+		if (!rmi4_data->suspend)
+			return 0;
+		synaptics_rmi4_mz_fod_release(rmi4_data);
+		synaptics_rmi4_free_fingers(rmi4_data);
+		if (rmi4_data->mz_irq_wake) {
+			disable_irq_wake(rmi4_data->irq);
+			rmi4_data->mz_irq_wake = false;
+		}
+		rmi4_data->current_page = MASK_8BIT;
+		synaptics_rmi4_mz_gesture_mode(rmi4_data, false);
+		synaptics_rmi4_wakeup_gesture(rmi4_data, false);
+		synaptics_rmi4_sleep_enable(rmi4_data, false);
+#else
 		disable_irq_wake(rmi4_data->irq);
 		synaptics_rmi4_wakeup_gesture(rmi4_data, false);
+#endif
 		goto exit;
 	}
 

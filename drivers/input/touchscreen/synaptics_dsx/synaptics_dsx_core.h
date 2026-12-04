@@ -390,6 +390,11 @@ struct synaptics_rmi4_data {
 	unsigned char report_enable;
 	unsigned char no_sleep_setting;
 	unsigned char gesture_detection[F12_GESTURE_DETECTION_LEN];
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	struct delayed_work mz_fod_work;
+	bool mz_fod_pressed;
+	bool mz_irq_wake;
+#endif
 	unsigned char intr_mask[MAX_INTR_REGISTERS];
 	unsigned char *button_txrx_mapping;
 	unsigned short num_of_intr_regs;

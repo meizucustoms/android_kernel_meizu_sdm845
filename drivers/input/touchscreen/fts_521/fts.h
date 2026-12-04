@@ -256,6 +256,10 @@ struct fts_ts_info {
 	struct dentry *debugfs;
 #endif
 	unsigned int fod_status;
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	struct delayed_work fod_work;
+	bool irq_wake;
+#endif
 };
 
 int fts_chip_powercycle(struct fts_ts_info *info);
