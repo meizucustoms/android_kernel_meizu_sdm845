@@ -703,9 +703,19 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 		&s_ctrl->sensordata->power_info;
 	int rc = 0;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	/*
+	 * The vendor CamX probes the sensors once, closes the subdevs and later
+	 * acquires them without probing again. Keep the probe result and power
+	 * settings of a sensor that was never acquired.
+	 */
+	if (s_ctrl->sensor_state == CAM_SENSOR_INIT)
+		return;
+#else
 	if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) &&
 		(s_ctrl->is_probe_succeed == 0))
 		return;
+#endif
 
 	cam_sensor_release_stream_rsc(s_ctrl);
 	cam_sensor_release_per_frame_resource(s_ctrl);
