@@ -171,6 +171,9 @@ struct dsi_display {
 	struct platform_device *pdev;
 	struct drm_device *drm_dev;
 	struct drm_connector *drm_conn;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	int mz_power_mode;
+#endif
 
 	const char *name;
 	const char *display_type;

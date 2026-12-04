@@ -24,6 +24,7 @@
 #include "msm_gem.h"
 #include "msm_fence.h"
 #include "sde_trace.h"
+#include "sde_connector.h"
 
 #define MULTIPLE_CONN_DETECTED(x) (x > 1)
 
@@ -77,6 +78,37 @@ static int msm_drm_notifier_call_chain(unsigned long val, void *v)
 	return blocking_notifier_call_chain(&msm_drm_notifier_list, val,
 					    v);
 }
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+/*
+ * Doze transitions don't go through a modeset, so the regular blank
+ * notifications never fire for them. Let the display driver send them
+ * so touch can enter its gesture mode while AOD is shown.
+ */
+void msm_drm_notify_blank(int blank, int id)
+{
+	struct msm_drm_notifier notifier_data = {
+		.data = &blank,
+		.id = id,
+	};
+
+	msm_drm_notifier_call_chain(MSM_DRM_EARLY_EVENT_BLANK, &notifier_data);
+	msm_drm_notifier_call_chain(MSM_DRM_EVENT_BLANK, &notifier_data);
+}
+
+/* Enabling straight into doze must not wake touch up */
+static bool msm_conn_enters_doze(struct drm_connector *connector)
+{
+	uint64_t lp = sde_connector_get_lp(connector);
+
+	return lp == SDE_MODE_DPMS_LP1 || lp == SDE_MODE_DPMS_LP2;
+}
+#else
+static bool msm_conn_enters_doze(struct drm_connector *connector)
+{
+	return false;
+}
+#endif
 
 /* block until specified crtcs are no longer pending update, and
  * atomically mark them as pending update
@@ -474,7 +506,8 @@ static void msm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
 		DRM_DEBUG_ATOMIC("enabling [ENCODER:%d:%s]\n",
 				 encoder->base.id, encoder->name);
 
-		if (connector->state->crtc->state->active_changed) {
+		if (connector->state->crtc->state->active_changed &&
+		    !msm_conn_enters_doze(connector)) {
 			blank = MSM_DRM_BLANK_UNBLANK;
 			notifier_data.data = &blank;
 			notifier_data.id =
@@ -527,7 +560,8 @@ static void msm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
 				 encoder->base.id, encoder->name);
 
 		drm_bridge_enable(encoder->bridge);
-		if (connector->state->crtc->state->active_changed) {
+		if (connector->state->crtc->state->active_changed &&
+		    !msm_conn_enters_doze(connector)) {
 			DRM_DEBUG_ATOMIC("Notify unblank\n");
 			msm_drm_notifier_call_chain(MSM_DRM_EVENT_BLANK,
 					    &notifier_data);

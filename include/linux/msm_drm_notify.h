@@ -42,4 +42,7 @@ struct msm_drm_notifier {
 
 int msm_drm_register_client(struct notifier_block *nb);
 int msm_drm_unregister_client(struct notifier_block *nb);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+void msm_drm_notify_blank(int blank, int id);
+#endif
 #endif

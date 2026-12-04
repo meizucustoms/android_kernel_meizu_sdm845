@@ -4040,6 +4040,130 @@ error:
 	return rc;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+/*
+ * AOD on the Meizu Samsung panels uses the HLPM (high/low power mode) of
+ * the DDIC: the panel refreshes itself from GRAM at a fixed low luminance,
+ * which can be switched between two levels. Brightness (0x51) is ignored
+ * while in HLPM, so the backlight requested by the framework for doze is
+ * mapped onto these two levels instead.
+ */
+#define MZ_DOZE_HIGH_BL_THRESHOLD	200
+
+static bool mz_panel_has_doze(struct dsi_panel *panel)
+{
+	return panel->cur_mode && panel->cur_mode->priv_info &&
+	       panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_DOZE_S2_2].count;
+}
+
+/* Called with panel_lock held */
+static int mz_panel_doze_brightness(struct dsi_panel *panel, u32 bl_lvl)
+{
+	bool high = bl_lvl >= MZ_DOZE_HIGH_BL_THRESHOLD;
+	int rc;
+
+	if (!bl_lvl || high == panel->doze_high)
+		return 0;
+
+	rc = dsi_panel_tx_cmd_set(panel, high ? DSI_CMD_SET_DOZE_MODE_1 :
+					       DSI_CMD_SET_DOZE_MODE_0);
+	if (rc) {
+		pr_err("[%s] failed to set doze brightness, rc=%d\n",
+		       panel->name, rc);
+		return rc;
+	}
+
+	panel->doze_high = high;
+	return 0;
+}
+
+/* Called with panel_lock held */
+static int mz_panel_enter_doze(struct dsi_panel *panel)
+{
+	int rc;
+
+	if (!panel->doze) {
+		/* display off, HLPM setup (low level), display on */
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DOZE_S2_2);
+		if (rc) {
+			pr_err("[%s] failed to enter doze, rc=%d\n",
+			       panel->name, rc);
+			return rc;
+		}
+		panel->doze = true;
+		panel->doze_high = false;
+		panel->hbm = false;
+	}
+
+	return mz_panel_doze_brightness(panel, panel->bl_config.bl_level);
+}
+
+/* Called with panel_lock held */
+static int mz_panel_exit_doze(struct dsi_panel *panel)
+{
+	int rc;
+
+	if (!panel->doze)
+		return 0;
+
+	/* display off, normal mode with 0 brightness, display on */
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LON);
+	if (rc)
+		pr_err("[%s] failed to exit doze, rc=%d\n", panel->name, rc);
+	panel->doze = false;
+
+	if (panel->sunnyscreen)
+		dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_SUNNYSCREEN_ON);
+	if (panel->bl_config.bl_scaled)
+		dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
+
+	return rc;
+}
+
+int dsi_panel_set_doze_backlight(struct dsi_panel *panel, u32 bl_lvl)
+{
+	if (!panel->doze)
+		return -EAGAIN;
+
+	return mz_panel_doze_brightness(panel, bl_lvl);
+}
+
+int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable)
+{
+	int rc = 0;
+
+	if (!panel || panel->type == EXT_BRIDGE)
+		return -EINVAL;
+
+	mutex_lock(&panel->panel_lock);
+	if (panel->sunnyscreen == enable)
+		goto unlock;
+
+	panel->sunnyscreen = enable;
+	/* Applied when leaving doze or turning the panel on */
+	if (!panel->panel_initialized || panel->doze)
+		goto unlock;
+
+	rc = dsi_panel_tx_cmd_set(panel, enable ? DSI_CMD_SET_SUNNYSCREEN_ON :
+						  DSI_CMD_SET_SUNNYSCREEN_OFF);
+	if (rc)
+		pr_err("[%s] failed to set sunnyscreen %d, rc=%d\n",
+		       panel->name, enable, rc);
+
+	/* SUNNYSCREEN_OFF restores 0x53, keep HBM if it is still wanted */
+	if (!enable && panel->hbm) {
+		u8 payload = 0xe8;
+
+		mipi_dsi_dcs_write(&panel->mipi_device,
+				   MIPI_DCS_WRITE_CONTROL_DISPLAY, &payload, 1);
+	}
+
+unlock:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+#endif
+
 int dsi_panel_set_lp1(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -4053,6 +4177,13 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		return 0;
 
 	mutex_lock(&panel->panel_lock);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (mz_panel_has_doze(panel)) {
+		rc = mz_panel_enter_doze(panel);
+		mutex_unlock(&panel->panel_lock);
+		return rc;
+	}
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	if (rc)
 		pr_err("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
@@ -4095,6 +4226,14 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 		return 0;
 
 	mutex_lock(&panel->panel_lock);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->hbm_from_doze = false;
+	if (panel->doze) {
+		rc = mz_panel_exit_doze(panel);
+		mutex_unlock(&panel->panel_lock);
+		return rc;
+	}
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	if (rc)
 		pr_err("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
@@ -4321,6 +4460,12 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		pr_err("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);
 	}
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->doze = false;
+	panel->hbm_from_doze = false;
+	if (panel->sunnyscreen)
+		dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_SUNNYSCREEN_ON);
+#endif
 	panel->panel_initialized = true;
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4401,6 +4546,10 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = false;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->doze = false;
+	panel->hbm_from_doze = false;
+#endif
 
 error:
 	mutex_unlock(&panel->panel_lock);
@@ -4472,7 +4621,16 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 
 	dsi_panel_acquire_panel_lock(panel);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (mode && panel->doze) {
+		mz_panel_exit_doze(panel);
+		panel->hbm_from_doze = true;
+	}
+
+	if (mode || panel->sunnyscreen)
+#else
 	if (mode)
+#endif
 		payload[0] = 0xE8;
 	else
 		payload[0] = 0x28;
@@ -4487,6 +4645,12 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 	dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
 
 	panel->hbm = mode;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (!mode && panel->hbm_from_doze) {
+		panel->hbm_from_doze = false;
+		mz_panel_enter_doze(panel);
+	}
+#endif
 
 	dsi_panel_release_panel_lock(panel);
 	return 0;
