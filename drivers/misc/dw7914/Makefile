@@ -1,0 +1,1 @@
+obj-$(CONFIG_DW7914_HAPTIC)	+= dw7914.o

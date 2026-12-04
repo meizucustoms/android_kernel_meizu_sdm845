@@ -1,0 +1,10 @@
+config DW7914_HAPTIC
+	tristate "Dongwoon DW7914 haptic driver"
+	depends on I2C && LEDS_CLASS
+	help
+	  Say Y here to enable the Dongwoon DW7914 LRA haptic driver used
+	  on the Meizu 16th Plus. The vibrator is exposed as the "vibrator"
+	  LED class device.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called dw7914.
