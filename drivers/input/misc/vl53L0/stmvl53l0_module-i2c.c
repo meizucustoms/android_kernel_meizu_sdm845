@@ -204,11 +204,11 @@ static int stmvl53l0_init_subdev(struct device *dev, struct i2c_data *data)
 {
 	int ret = 0;
 
-	while (data->subdev_initialized == false) {
+	if (data->subdev_initialized == false) {
 		data->v4l2_dev_str.internal_ops =
 			&msm_tof_internal_ops;
 		data->v4l2_dev_str.ops = &msm_tof_subdev_ops;
-		strcpy(data->v4l2_dev_str.name, CAMX_TOF_DEV_NAME);
+		data->v4l2_dev_str.name = CAMX_TOF_DEV_NAME;
 		data->v4l2_dev_str.sd_flags =
 			V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
 		data->v4l2_dev_str.ent_function = CAM_IRLED_DEVICE_TYPE;
@@ -217,16 +217,13 @@ static int stmvl53l0_init_subdev(struct device *dev, struct i2c_data *data)
 		ret = cam_register_subdev(&(data->v4l2_dev_str));
 		if (ret) {
 			dev_err(dev, "Fail to create subdev with %d", ret);
-			continue;
+			return -EPROBE_DEFER;
 		}
 
 		data->subdev_initialized = true;
 	}
 
-	if (dev->init_name == NULL)
-		strlcpy(data->device_name, dev->init_name, sizeof(data->device_name));
-	else
-		strlcpy(data->device_name, dev->kobj.name, sizeof(data->device_name));
+	strlcpy(data->device_name, dev_name(dev), sizeof(data->device_name));
 
 	return 0;
 }
