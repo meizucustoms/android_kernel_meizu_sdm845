@@ -11,6 +11,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/delay.h>
 #include <linux/crc32.h>
 #include <media/cam_sensor.h>
 
@@ -864,6 +865,27 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
 		rc = cam_eeprom_read_memory(e_ctrl, &e_ctrl->cal_data);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+		{
+			/* Retry flaky module EEPROM reads */
+			int retry;
+
+			for (retry = 0; rc && retry < 2; retry++) {
+				CAM_ERR(CAM_EEPROM,
+					"read_eeprom_memory failed %d, retry",
+					rc);
+				cam_eeprom_power_down(e_ctrl);
+				msleep(10);
+				rc = cam_eeprom_power_up(e_ctrl,
+					&soc_private->power_info);
+				if (rc)
+					goto memdata_free;
+				msleep(10);
+				rc = cam_eeprom_read_memory(e_ctrl,
+					&e_ctrl->cal_data);
+			}
+		}
+#endif
 		if (rc) {
 			CAM_ERR(CAM_EEPROM,
 				"read_eeprom_memory failed");
