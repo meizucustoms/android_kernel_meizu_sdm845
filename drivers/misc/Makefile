@@ -69,6 +69,7 @@ obj-$(CONFIG_TUSB1064_XR_MISC) += tusb1064.o
 obj-$(CONFIG_VXR200_XR_MISC) += vxr7200.o
 
 obj-$(CONFIG_AW869X_HAPTIC) += aw869x/
+obj-$(CONFIG_DW7914_HAPTIC) += dw7914/
 
 
 lkdtm-$(CONFIG_LKDTM)		+= lkdtm_core.o
