@@ -2692,6 +2692,8 @@ static int msm_mi2s_tx_ch_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static u32 mz_hw_version = 2;
+
 static int msm_mi2s_tx_ch_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
@@ -2699,6 +2701,14 @@ static int msm_mi2s_tx_ch_put(struct snd_kcontrol *kcontrol,
 
 	if (idx < 0)
 		return idx;
+
+	if (idx == QUAT_MI2S && mz_hw_version < 2 &&
+	    ucontrol->value.enumerated.item[0] > 1) {
+		pr_info("%s: QUAT_MI2S_TX don't support more than 2ch, change to 2ch\n",
+			__func__);
+		mi2s_tx_cfg[idx].channels = 2;
+		return 1;
+	}
 
 	mi2s_tx_cfg[idx].channels = ucontrol->value.enumerated.item[0] + 1;
 	pr_debug("%s: msm_mi2s_[%d]_tx_ch  = %d\n", __func__,
@@ -4561,6 +4571,40 @@ static void msm_release_pinctrl(struct platform_device *pdev)
 	}
 }
 
+static void mz_read_hw_version(void)
+{
+	struct device_node *np = of_find_node_by_path("/bootinfo");
+	u32 val;
+
+	if (!np) {
+		pr_err("%s: Can't find /bootinfo node from FDT.\n", __func__);
+		return;
+	}
+	if (of_property_read_u32(np, "hw_version", &val))
+		pr_err("%s: Can't get the hw version.\n", __func__);
+	else if (val != 0xffffffff)
+		mz_hw_version = val;
+	of_node_put(np);
+	pr_info("%s: hw_version = %u\n", __func__, mz_hw_version);
+}
+
+static struct pinctrl_state *mz_lookup_quat_state(struct pinctrl *pinctrl,
+						   const char *name)
+{
+	struct pinctrl_state *state;
+	char b2[32];
+
+	if (mz_hw_version < 2) {
+		snprintf(b2, sizeof(b2), "%s-b2", name);
+		state = pinctrl_lookup_state(pinctrl, b2);
+		if (!IS_ERR(state)) {
+			pr_info("%s: get %s pinstate\n", __func__, b2);
+			return state;
+		}
+	}
+	return pinctrl_lookup_state(pinctrl, name);
+}
+
 static int msm_get_pinctrl(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
@@ -4584,13 +4628,14 @@ static int msm_get_pinctrl(struct platform_device *pdev)
 	pinctrl_info->pinctrl = pinctrl;
 
 	/* get all the states handles from Device Tree */
-	pinctrl_info->mi2s_disable = pinctrl_lookup_state(pinctrl,
+	mz_read_hw_version();
+	pinctrl_info->mi2s_disable = mz_lookup_quat_state(pinctrl,
 						"quat-mi2s-sleep");
 	if (IS_ERR(pinctrl_info->mi2s_disable)) {
 		pr_err("%s: could not get mi2s_disable pinstate\n", __func__);
 		goto err;
 	}
-	pinctrl_info->mi2s_active = pinctrl_lookup_state(pinctrl,
+	pinctrl_info->mi2s_active = mz_lookup_quat_state(pinctrl,
 						"quat-mi2s-active");
 	if (IS_ERR(pinctrl_info->mi2s_active)) {
 		pr_err("%s: could not get mi2s_active pinstate\n", __func__);
