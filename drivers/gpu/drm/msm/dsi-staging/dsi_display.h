@@ -173,6 +173,7 @@ struct dsi_display {
 	struct drm_connector *drm_conn;
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	int mz_power_mode;
+	atomic_t fod_ui;
 #endif
 
 	const char *name;
@@ -588,6 +589,9 @@ void dsi_display_enable_event(struct dsi_display *display,
 		bool enable);
 
 int dsi_display_set_backlight(void *display, u32 bl_lvl);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+void dsi_display_set_fod_ui(struct dsi_display *display, bool status);
+#endif
 
 /**
  * dsi_display_check_status() - check if panel is dead or alive

@@ -911,6 +911,41 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	return rc;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static u32 dsi_panel_get_backlight(struct dsi_panel *panel)
+{
+	return panel->bl_config.bl_scaled;
+}
+
+static u32 interpolate(uint32_t x, uint32_t xa, uint32_t xb, uint32_t ya, uint32_t yb)
+{
+	return ya - (ya - yb) * (x - xa) / (xb - xa);
+}
+
+u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel)
+{
+	u32 brightness = dsi_panel_get_backlight(panel);
+	int i;
+
+	if (!panel->fod_dim_lut)
+		return 0;
+
+	for (i = 0; i < panel->fod_dim_lut_count; i++)
+		if (panel->fod_dim_lut[i].brightness >= brightness)
+			break;
+
+	if (i == 0)
+		return panel->fod_dim_lut[i].alpha;
+
+	if (i == panel->fod_dim_lut_count)
+		return panel->fod_dim_lut[i - 1].alpha;
+
+	return interpolate(brightness,
+			panel->fod_dim_lut[i - 1].brightness, panel->fod_dim_lut[i].brightness,
+			panel->fod_dim_lut[i - 1].alpha, panel->fod_dim_lut[i].alpha);
+}
+#endif
+
 static int dsi_panel_bl_register(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -2351,6 +2386,73 @@ error:
 	return rc;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static int dsi_panel_parse_fod_dim_lut(struct dsi_panel *panel,
+		struct device_node *of_node)
+{
+	struct brightness_alpha_pair *lut;
+	u32 *array;
+	int count;
+	int len;
+	int rc;
+	int i;
+
+	len = of_property_count_u32_elems(of_node, "qcom,disp-fod-dim-lut");
+	if (len <= 0 || len % BRIGHTNESS_ALPHA_PAIR_LEN) {
+		rc = -EINVAL;
+		pr_err("[%s] invalid number of elements, rc=%d\n",
+				panel->name, rc);
+		goto count_fail;
+	}
+
+	array = kcalloc(len, sizeof(u32), GFP_KERNEL);
+	if (!array) {
+		rc = -ENOMEM;
+		pr_err("[%s] failed to allocate memory, rc=%d\n",
+				panel->name, rc);
+		goto alloc_array_fail;
+	}
+
+	rc = of_property_read_u32_array(of_node, "qcom,disp-fod-dim-lut",
+			array, len);
+	if (rc) {
+		pr_err("[%s] failed to read lut, rc=%d\n",
+				panel->name, rc);
+		goto read_fail;
+	}
+
+	count = len / BRIGHTNESS_ALPHA_PAIR_LEN;
+	lut = kcalloc(count, sizeof(*lut), GFP_KERNEL);
+	if (!lut) {
+		rc = -ENOMEM;
+		pr_err("[%s] failed to allocate memory, rc=%d\n",
+				panel->name, rc);
+		goto alloc_lut_fail;
+	}
+
+	for (i = 0; i < count; i++) {
+		struct brightness_alpha_pair *pair = &lut[i];
+
+		pair->brightness = array[i * BRIGHTNESS_ALPHA_PAIR_LEN + 0];
+		pair->alpha = array[i * BRIGHTNESS_ALPHA_PAIR_LEN + 1];
+	}
+
+	panel->fod_dim_lut = lut;
+	panel->fod_dim_lut_count = count;
+
+alloc_lut_fail:
+read_fail:
+	kfree(array);
+alloc_array_fail:
+count_fail:
+	if (rc) {
+		panel->fod_dim_lut = NULL;
+		panel->fod_dim_lut_count = 0;
+	}
+	return rc;
+}
+#endif
+
 static int dsi_panel_parse_bl_config(struct dsi_panel *panel,
 				     struct device_node *of_node)
 {
@@ -2417,6 +2519,13 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel,
 	} else {
 		panel->bl_config.brightness_max_level = val;
 	}
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	rc = dsi_panel_parse_fod_dim_lut(panel, of_node);
+	if (rc)
+		pr_err("[%s] failed to parse fod dim lut\n", panel->name);
+	rc = 0;
+#endif
 
 	if (panel->bl_config.type == DSI_BACKLIGHT_PWM) {
 		rc = dsi_panel_parse_bl_pwm_config(&panel->bl_config, of_node);
@@ -4647,19 +4756,9 @@ error:
 	return rc;
 }
 
-int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
-	int rc = 0;
+static int __dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
+{
 	uint8_t payload[1];
-
-	if (!panel) {
-		pr_err("invalid params\n");
-		return -EINVAL;
-	}
-
-	if (panel->type == EXT_BRIDGE)
-		return 0;
-
-	dsi_panel_acquire_panel_lock(panel);
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	if (mode && panel->doze) {
@@ -4710,6 +4809,28 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode) {
 	}
 #endif
 
-	dsi_panel_release_panel_lock(panel);
 	return 0;
+}
+
+int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
+{
+	int rc = 0;
+
+	if (!panel) {
+		pr_err("invalid params\n");
+		return -EINVAL;
+	}
+
+	if (panel->type == EXT_BRIDGE)
+		return 0;
+
+	dsi_panel_acquire_panel_lock(panel);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->hbm_enabled = mode;
+	if (panel->hbm != mode)
+#endif
+		rc = __dsi_panel_set_hbm(panel, mode);
+	dsi_panel_release_panel_lock(panel);
+
+	return rc;
 }
