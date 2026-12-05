@@ -253,6 +253,8 @@ struct dsi_panel {
 	u32 lut_mode;		/* panel color mode, DSI_CMD_SET_LUT0 + n */
 	bool hbm_enabled;	/* HBM requested through sysfs */
 	enum msm_dim_layer_type dimlayer_type;
+	bool fod_hbm_off_pending;	/* leave HBM after the next kickoff */
+	ktime_t fod_hbm_off_due;
 
 	struct brightness_alpha_pair *fod_dim_lut;
 	u32 fod_dim_lut_count;
@@ -404,6 +406,7 @@ static inline void dsi_panel_set_dc_dimming(struct dsi_panel *panel,
 enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 						  enum msm_dim_layer_type type,
 						  u32 alpha);
+void dsi_panel_fod_post_kickoff(struct dsi_panel *panel);
 #endif
 
 #endif /* _DSI_PANEL_H_ */

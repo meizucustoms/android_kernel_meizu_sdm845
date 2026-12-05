@@ -4983,6 +4983,30 @@ fail:
 	return ERR_PTR(ret);
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+int sde_encoder_wait_for_te(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_phys *phys;
+	int rc;
+
+	if (!drm_enc)
+		return -EINVAL;
+
+	phys = to_sde_encoder_virt(drm_enc)->cur_master;
+	if (!phys || !phys->ops.control_vblank_irq ||
+	    !phys->ops.wait_for_vblank)
+		return -EINVAL;
+
+	rc = phys->ops.control_vblank_irq(phys, true);
+	if (rc)
+		return rc;
+	rc = phys->ops.wait_for_vblank(phys);
+	phys->ops.control_vblank_irq(phys, false);
+
+	return rc;
+}
+#endif
+
 int sde_encoder_wait_for_event(struct drm_encoder *drm_enc,
 	enum msm_event_wait event)
 {

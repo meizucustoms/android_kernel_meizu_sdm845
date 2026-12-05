@@ -644,6 +644,14 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 		params.dim_layer_alpha = crtc_state->global_dim_layer_alpha;
 	}
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if ((params.dim_layer_type == MSM_DIM_LAYER_FOD) !=
+	    (c_conn->fod_prev_dim_layer_type == MSM_DIM_LAYER_FOD) &&
+	    c_conn->encoder)
+		sde_encoder_wait_for_te(c_conn->encoder);
+	c_conn->fod_prev_dim_layer_type = params.dim_layer_type;
+#endif
+
 	SDE_EVT32_VERBOSE(connector->base.id);
 
 	rc = c_conn->ops.pre_kickoff(connector, c_conn->display, &params);
