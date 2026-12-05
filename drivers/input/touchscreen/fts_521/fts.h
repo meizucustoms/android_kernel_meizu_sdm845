@@ -260,6 +260,10 @@ struct fts_ts_info {
 	struct delayed_work fod_work;
 	bool irq_wake;
 	bool doze;		/* panel in doze (AOD), keep sensing */
+	unsigned long dtap_down;	/* jiffies of the current touch down */
+	unsigned long dtap_up;		/* jiffies of the last tap, 0: none */
+	int dtap_x, dtap_y;		/* current touch down position */
+	int dtap_last_x, dtap_last_y;	/* last tap position */
 #endif
 };
 
