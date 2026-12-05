@@ -4752,7 +4752,7 @@ static int sde_crtc_global_dim_atomic_check(struct sde_crtc_state *cstate,
 	rc = _sde_crtc_setup_global_dim_layer(cstate, stage, alpha);
 	if (rc) {
 		SDE_ERROR("Failed to setup global dimming layer\n");
-		return rc;
+		return 0;
 	}
 
 	if (type == MSM_DIM_LAYER_FOD) {
