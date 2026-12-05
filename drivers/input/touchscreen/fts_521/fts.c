@@ -1717,6 +1717,44 @@ static void fts_nop_event_handler(struct fts_ts_info *info,
 * Event handler for enter and motion events (EVT_ID_ENTER_POINT, EVT_ID_MOTION_POINT )
 * report to the linux input system touches with their coordinated and additional informations
 */
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+#define FTS_DTAP_TAP_MS		250	/* longest touch counted as a tap */
+#define FTS_DTAP_GAP_MS		400	/* longest time between the taps */
+#define FTS_DTAP_DIST		150	/* farthest distance between the taps */
+
+static void fts_dtap_down(struct fts_ts_info *info, int x, int y)
+{
+	info->dtap_down = jiffies;
+	info->dtap_x = x;
+	info->dtap_y = y;
+}
+
+static void fts_dtap_up(struct fts_ts_info *info)
+{
+	unsigned long now = jiffies;
+
+	if (time_after(now, info->dtap_down +
+		       msecs_to_jiffies(FTS_DTAP_TAP_MS))) {
+		info->dtap_up = 0;
+		return;
+	}
+
+	if (info->dtap_up &&
+	    time_before(info->dtap_down, info->dtap_up +
+			msecs_to_jiffies(FTS_DTAP_GAP_MS)) &&
+	    abs(info->dtap_x - info->dtap_last_x) < FTS_DTAP_DIST &&
+	    abs(info->dtap_y - info->dtap_last_y) < FTS_DTAP_DIST) {
+		info->dtap_up = 0;
+		mz_gesture_report(info->input_dev, MZ_GS_DOUBLE_TAP);
+		return;
+	}
+
+	info->dtap_up = now;
+	info->dtap_last_x = info->dtap_x;
+	info->dtap_last_y = info->dtap_y;
+}
+#endif
+
 static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 					    unsigned char *event)
 {
@@ -1735,6 +1773,12 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 
 	z = 1;
 	distance = 0;
+
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	if (info->doze && !info->touch_id &&
+	    (touchType == TOUCH_TYPE_FINGER || touchType == TOUCH_TYPE_GLOVE))
+		fts_dtap_down(info, x, y);
+#endif
 
 	input_mt_slot(info->input_dev, touchId);
 	switch (touchType) {
@@ -1848,6 +1892,10 @@ static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 	}
 
 	input_mt_report_slot_state(info->input_dev, tool, 0);
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	if (info->doze && !info->touch_id && info->dtap_down)
+		fts_dtap_up(info);
+#endif
 	if (info->touch_id == 0) {
 		input_report_key(info->input_dev, BTN_TOUCH, touch_condition);
 		if (!touch_condition)
@@ -3058,6 +3106,9 @@ static int fts_mode_handler(struct fts_ts_info *info, int force)
 
 }
 
+/**
+ * Resume work function which perform a system reset, clean all the touches from the linux input system and prepare the ground for enabling the sensing
+ */
 #ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
 static void fts_update_doze_wake(struct fts_ts_info *info);
 #endif
@@ -3083,6 +3134,9 @@ static void fts_resume_work(struct work_struct *work)
 	fts_enableInterrupt();
 }
 
+/**
+ * Suspend work function which clean all the touches from Linux input system and prepare the ground to disabling the sensing or enter in gesture mode
+ */
 #ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
 static void fts_update_doze_wake(struct fts_ts_info *info)
 {
@@ -3149,6 +3203,8 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb,
 			   (blank == MSM_DRM_BLANK_UNBLANK ||
 			    blank == MSM_DRM_BLANK_LP)) {
 			info->doze = blank == MSM_DRM_BLANK_LP;
+			info->dtap_down = 0;
+			info->dtap_up = 0;
 			if (!info->sensor_sleep) {
 #ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
 				fts_update_doze_wake(info);
