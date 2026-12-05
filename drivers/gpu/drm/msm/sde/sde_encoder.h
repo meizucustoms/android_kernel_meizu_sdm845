@@ -167,6 +167,10 @@ void sde_encoder_kickoff(struct drm_encoder *encoder, bool is_error);
 int sde_encoder_wait_for_event(struct drm_encoder *drm_encoder,
 						enum msm_event_wait event);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+int sde_encoder_wait_for_te(struct drm_encoder *drm_enc);
+#endif
+
 /**
  * sde_encoder_idle_request - request for idle request to avoid 4 vsync cycle
  *                            to turn off the clocks.
