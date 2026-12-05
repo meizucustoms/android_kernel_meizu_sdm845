@@ -3058,9 +3058,10 @@ static int fts_mode_handler(struct fts_ts_info *info, int force)
 
 }
 
-/**
- * Resume work function which perform a system reset, clean all the touches from the linux input system and prepare the ground for enabling the sensing
- */
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+static void fts_update_doze_wake(struct fts_ts_info *info);
+#endif
+
 static void fts_resume_work(struct work_struct *work)
 {
 	struct fts_ts_info *info;
@@ -3075,13 +3076,29 @@ static void fts_resume_work(struct work_struct *work)
 
 	fts_mode_handler(info, 0);
 	info->sensor_sleep = false;
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+	fts_update_doze_wake(info);
+#endif
 
 	fts_enableInterrupt();
 }
 
-/**
- * Suspend work function which clean all the touches from Linux input system and prepare the ground to disabling the sensing or enter in gesture mode
- */
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+static void fts_update_doze_wake(struct fts_ts_info *info)
+{
+	if (info->sensor_sleep)
+		return;
+
+	if (info->doze && !info->irq_wake) {
+		if (!enable_irq_wake(info->client->irq))
+			info->irq_wake = true;
+	} else if (!info->doze && info->irq_wake) {
+		disable_irq_wake(info->client->irq);
+		info->irq_wake = false;
+	}
+}
+#endif
+
 static void fts_suspend_work(struct work_struct *work)
 {
 	struct fts_ts_info *info;
@@ -3122,6 +3139,7 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb,
 
 		flush_workqueue(info->event_wq);
 		if (val == MSM_DRM_EARLY_EVENT_BLANK && blank == MSM_DRM_BLANK_POWERDOWN) {
+			info->doze = false;
 			if (info->sensor_sleep)
 				return NOTIFY_OK;
 
@@ -3130,8 +3148,13 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb,
 		} else if (val == MSM_DRM_EVENT_BLANK &&
 			   (blank == MSM_DRM_BLANK_UNBLANK ||
 			    blank == MSM_DRM_BLANK_LP)) {
-			if (!info->sensor_sleep)
+			info->doze = blank == MSM_DRM_BLANK_LP;
+			if (!info->sensor_sleep) {
+#ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
+				fts_update_doze_wake(info);
+#endif
 				return NOTIFY_OK;
+			}
 			logError(1, "%s %s: FB_BLANK_UNBLANK\n", tag, __func__);
 
 			queue_work(info->event_wq, &info->resume_work);
