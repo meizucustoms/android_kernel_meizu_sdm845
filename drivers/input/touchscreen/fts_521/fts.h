@@ -259,6 +259,7 @@ struct fts_ts_info {
 #ifdef CONFIG_TOUCHSCREEN_MZ_GESTURE
 	struct delayed_work fod_work;
 	bool irq_wake;
+	bool doze;		/* panel in doze (AOD), keep sensing */
 #endif
 };
 
