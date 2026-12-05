@@ -932,6 +932,11 @@ int dsi_conn_post_kickoff(struct drm_connector *connector)
 	/* ensure dynamic clk switch flag is reset */
 	c_bridge->dsi_mode.dsi_mode_flags &= ~DSI_MODE_FLAG_DYN_CLK;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (display->panel)
+		dsi_panel_fod_post_kickoff(display->panel);
+#endif
+
 	return 0;
 }
 

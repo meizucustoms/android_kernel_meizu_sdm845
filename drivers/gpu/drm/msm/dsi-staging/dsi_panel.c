@@ -993,11 +993,6 @@ static u32 alpha_to_brightness(struct brightness_alpha_pair *lut, u32 lut_count,
 			   lut[i - 1].brightness, lut[i].brightness);
 }
 
-/*
- * Alpha of the dim layer below the UDFPS pressed layer, so the rest of the
- * screen keeps its brightness while HBM runs at the maximum level.
- * Called with panel_lock held.
- */
 static u32 brightness_to_alpha(struct brightness_alpha_pair *lut, u32 lut_count,
 			       u32 brightness)
 {
@@ -4313,8 +4308,7 @@ int dsi_panel_set_lut_mode(struct dsi_panel *panel, u32 mode)
 
 	mutex_lock(&panel->panel_lock);
 	panel->lut_mode = mode;
-	/* Applied on panel on / doze exit, HBM keeps LUT0 until it ends */
-	if (panel->panel_initialized && !panel->doze && !panel->hbm)
+	if (panel->panel_initialized && !panel->doze)
 		rc = mz_panel_apply_lut(panel, mode);
 	mutex_unlock(&panel->panel_lock);
 
@@ -4822,6 +4816,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	panel->doze = false;
 	panel->hbm_from_doze = false;
+	panel->fod_hbm_off_pending = false;
 #endif
 
 error:
@@ -4890,51 +4885,46 @@ static int __dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 		panel->hbm_from_doze = true;
 	}
 
-	if (mode)
+	panel->hbm = mode;
+	if (mode) {
 		payload[0] = 0xE0;
-	else if (panel->sunnyscreen)
-		payload[0] = 0xE8;
-	else
-		payload[0] = 0x28;
+		mipi_dsi_dcs_write(&panel->mipi_device,
+			MIPI_DCS_WRITE_CONTROL_DISPLAY, payload, 1);
+		dsi_panel_set_backlight(panel, panel->bl_config.bl_max_level);
+		mz_panel_apply_lut(panel, panel->lut_mode);
+	} else {
+		payload[0] = panel->sunnyscreen ? 0xE8 : 0x20;
+		mipi_dsi_dcs_write(&panel->mipi_device,
+			MIPI_DCS_WRITE_CONTROL_DISPLAY, payload, 1);
+		dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
+		mz_panel_apply_lut(panel, panel->lut_mode);
+	}
+
+	if (!mode && panel->hbm_from_doze) {
+		panel->hbm_from_doze = false;
+		mz_panel_enter_doze(panel);
+	}
+
+	return 0;
 #else
 	if (mode)
 		payload[0] = 0xE8;
 	else
 		payload[0] = 0x28;
-#endif
 
-#ifdef CONFIG_MACH_MEIZU_SDM845
-	if (mode)
-		mz_panel_apply_lut(panel, 0);
-#endif
 	// Update HBM state
 	mipi_dsi_dcs_write(&panel->mipi_device,
 		MIPI_DCS_WRITE_CONTROL_DISPLAY,
 		payload, 1);
-#ifdef CONFIG_MACH_MEIZU_SDM845
-	if (!mode)
-		mz_panel_apply_lut(panel, panel->lut_mode);
-#endif
 
-#ifdef CONFIG_MACH_MEIZU_SDM845
-	panel->hbm = mode;
-	dsi_panel_set_backlight(panel, mode ? panel->bl_config.bl_max_level :
-					      panel->bl_config.bl_scaled);
-#else
 	// After HBM being reset, panel needs to know what the brightness
 	// level was before. Inform panel about it.
 	dsi_panel_set_backlight(panel, panel->bl_config.bl_scaled);
 
 	panel->hbm = mode;
-#endif
-#ifdef CONFIG_MACH_MEIZU_SDM845
-	if (!mode && panel->hbm_from_doze) {
-		panel->hbm_from_doze = false;
-		mz_panel_enter_doze(panel);
-	}
-#endif
 
 	return 0;
+#endif
 }
 
 int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
@@ -4953,7 +4943,8 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	panel->hbm_enabled = mode;
 	/* The FOD dimming layer keeps HBM on until it goes away */
-	if (panel->dimlayer_type == MSM_DIM_LAYER_FOD)
+	if (panel->dimlayer_type == MSM_DIM_LAYER_FOD ||
+	    panel->fod_hbm_off_pending)
 		mode = true;
 	if (panel->hbm != mode)
 #endif
@@ -4962,6 +4953,11 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode)
 
 	return rc;
 }
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#define FOD_HBM_ON_DELAY_US	41700
+#define FOD_HBM_OFF_DELAY_US	15500
+#endif
 
 #ifdef CONFIG_MACH_MEIZU_SDM845
 static int dsi_panel_adj_dc_backlight(struct dsi_panel *panel, bool status)
@@ -4988,6 +4984,7 @@ enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 						  u32 alpha)
 {
 	bool adjust_bl = false;
+	bool hbm_on = false;
 
 	dsi_panel_acquire_panel_lock(panel);
 
@@ -5001,8 +4998,11 @@ enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 		/* Switch to HBM mode if it is not on already, this also
 		 * leaves doze mode
 		 */
-		if (!panel->hbm)
+		panel->fod_hbm_off_pending = false;
+		if (!panel->hbm) {
 			__dsi_panel_set_hbm(panel, true);
+			hbm_on = true;
+		}
 	}
 	else if (panel->dimlayer_type == MSM_DIM_LAYER_FOD) {
 		/* Switch to normal mode, or back to doze mode if HBM
@@ -5010,8 +5010,11 @@ enum msm_dim_layer_type dsi_panel_update_dimlayer(struct dsi_panel *panel,
 		 */
 
 		/* Switch-off HBM if it is not requested by userspace */
-		if (!panel->hbm_enabled && panel->hbm)
-			__dsi_panel_set_hbm(panel, false);
+		if (!panel->hbm_enabled && panel->hbm) {
+			panel->fod_hbm_off_pending = true;
+			panel->fod_hbm_off_due = ktime_add_us(ktime_get(),
+							FOD_HBM_OFF_DELAY_US);
+		}
 	}
 	else if (panel->dimlayer_type == MSM_DIM_LAYER_TOP ||
 		 type == MSM_DIM_LAYER_TOP) {
@@ -5044,7 +5047,31 @@ no_type_change:
 
 	dsi_panel_release_panel_lock(panel);
 
+	if (hbm_on)
+		usleep_range(FOD_HBM_ON_DELAY_US, FOD_HBM_ON_DELAY_US + 100);
+
 	/* Return previous dimming layer type */
 	return type;
+}
+
+void dsi_panel_fod_post_kickoff(struct dsi_panel *panel)
+{
+	s64 wait;
+
+	if (!READ_ONCE(panel->fod_hbm_off_pending))
+		return;
+
+	wait = ktime_us_delta(panel->fod_hbm_off_due, ktime_get());
+	if (wait > 0)
+		usleep_range(wait, wait + 100);
+
+	dsi_panel_acquire_panel_lock(panel);
+	if (panel->fod_hbm_off_pending) {
+		panel->fod_hbm_off_pending = false;
+		if (!panel->hbm_enabled && panel->hbm &&
+		    panel->dimlayer_type != MSM_DIM_LAYER_FOD)
+			__dsi_panel_set_hbm(panel, false);
+	}
+	dsi_panel_release_panel_lock(panel);
 }
 #endif

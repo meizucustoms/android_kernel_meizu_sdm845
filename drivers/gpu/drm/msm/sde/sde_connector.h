@@ -376,6 +376,9 @@ struct sde_connector {
 	int connector_type;
 
 	struct drm_encoder *encoder;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	enum msm_dim_layer_type fod_prev_dim_layer_type;
+#endif
 	struct drm_panel *panel;
 	void *display;
 
