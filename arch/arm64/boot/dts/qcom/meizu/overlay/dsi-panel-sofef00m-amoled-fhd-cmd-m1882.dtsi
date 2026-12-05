@@ -75,6 +75,30 @@
 			896	49
 			1023	36
 		>;
+		qcom,mdss-dsi-panel-dc-threshold = <306>;
+		qcom,disp-dc-dim-lut = <
+			0	0xFF
+			1	0xF2
+			2	0xE6
+			5	0xD9
+			9	0xCC
+			15	0xBF
+			21	0xB3
+			30	0xA6
+			41	0x99
+			53	0x8C
+			66	0x80
+			82	0x73
+			99	0x66
+			119	0x59
+			139	0x4D
+			162	0x40
+			187	0x33
+			215	0x26
+			242	0x1A
+			273	0xD
+			306	0x0
+		>;
 		qcom,mdss-brightness-max-level = <1023>;
 		qcom,mdss-pan-physical-width-dimension = <68>;
 		qcom,mdss-pan-physical-height-dimension = <136>;
