@@ -1111,7 +1111,7 @@ static void mz_display_notify_doze(struct dsi_display *display, int power_mode)
 	display->mz_power_mode = power_mode;
 
 	if (old_mode == SDE_MODE_DPMS_ON && is_doze)
-		msm_drm_notify_blank(MSM_DRM_BLANK_POWERDOWN, 0);
+		msm_drm_notify_blank(MSM_DRM_BLANK_LP, 0);
 	else if (was_doze && power_mode == SDE_MODE_DPMS_ON)
 		msm_drm_notify_blank(MSM_DRM_BLANK_UNBLANK, 0);
 }

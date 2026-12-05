@@ -96,7 +96,6 @@ void msm_drm_notify_blank(int blank, int id)
 	msm_drm_notifier_call_chain(MSM_DRM_EVENT_BLANK, &notifier_data);
 }
 
-/* Enabling straight into doze must not wake touch up */
 static bool msm_conn_enters_doze(struct drm_connector *connector)
 {
 	uint64_t lp = sde_connector_get_lp(connector);
@@ -506,9 +505,9 @@ static void msm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
 		DRM_DEBUG_ATOMIC("enabling [ENCODER:%d:%s]\n",
 				 encoder->base.id, encoder->name);
 
-		if (connector->state->crtc->state->active_changed &&
-		    !msm_conn_enters_doze(connector)) {
-			blank = MSM_DRM_BLANK_UNBLANK;
+		if (connector->state->crtc->state->active_changed) {
+			blank = msm_conn_enters_doze(connector) ?
+				MSM_DRM_BLANK_LP : MSM_DRM_BLANK_UNBLANK;
 			notifier_data.data = &blank;
 			notifier_data.id =
 				connector->state->crtc->index;
@@ -560,8 +559,7 @@ static void msm_atomic_helper_commit_modeset_enables(struct drm_device *dev,
 				 encoder->base.id, encoder->name);
 
 		drm_bridge_enable(encoder->bridge);
-		if (connector->state->crtc->state->active_changed &&
-		    !msm_conn_enters_doze(connector)) {
+		if (connector->state->crtc->state->active_changed) {
 			DRM_DEBUG_ATOMIC("Notify unblank\n");
 			msm_drm_notifier_call_chain(MSM_DRM_EVENT_BLANK,
 					    &notifier_data);
