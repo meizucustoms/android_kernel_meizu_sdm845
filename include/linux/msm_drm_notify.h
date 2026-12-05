@@ -25,6 +25,7 @@ enum {
 	MSM_DRM_BLANK_UNBLANK,
 	/* panel: power off */
 	MSM_DRM_BLANK_POWERDOWN,
+	MSM_DRM_BLANK_LP,
 };
 
 enum msm_drm_display_id {

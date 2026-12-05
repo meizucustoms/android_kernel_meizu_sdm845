@@ -532,7 +532,8 @@ static int fp_fb_state_chg_callback(struct notifier_block *nb,
 			fp->fb_black = false;
 			gf_sendnlmsg(GF_NET_EVENT_FB_UNBLACK);
 		}
-	} else if (blank == MSM_DRM_BLANK_POWERDOWN) {
+	} else if (blank == MSM_DRM_BLANK_POWERDOWN ||
+		   blank == MSM_DRM_BLANK_LP) {
 		if (fp->gf_available) {
 			fp->fb_black = true;
 			gf_sendnlmsg(GF_NET_EVENT_FB_BLACK);
