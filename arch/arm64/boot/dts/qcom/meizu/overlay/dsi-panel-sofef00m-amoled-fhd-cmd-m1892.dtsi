@@ -47,6 +47,34 @@
 		qcom,mdss-dsi-bl-pmic-control-type = "bl_ctrl_dcs";
 		qcom,mdss-dsi-bl-min-level = <12>;
 		qcom,mdss-dsi-bl-max-level = <1023>;
+		qcom,disp-fod-dim-lut = <
+			0	250
+			1	246
+			2	242
+			3	240
+			4	237
+			6	234
+			8	231
+			12	226
+			16	222
+			24	215
+			32	210
+			48	201
+			64	193
+			96	180
+			128	170
+			160	161
+			192	153
+			256	138
+			320	126
+			384	115
+			448	105
+			512	95
+			640	78
+			768	63
+			896	49
+			1023	36
+		>;
 		qcom,mdss-brightness-max-level = <1023>;
 		qcom,mdss-pan-physical-width-dimension = <73>;
 		qcom,mdss-pan-physical-height-dimension = <146>;

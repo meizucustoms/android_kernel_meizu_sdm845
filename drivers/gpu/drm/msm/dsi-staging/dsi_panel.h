@@ -96,6 +96,12 @@ struct dsi_panel_phy_props {
 	enum dsi_panel_rotation rotation;
 };
 
+#define BRIGHTNESS_ALPHA_PAIR_LEN 2
+struct brightness_alpha_pair {
+	u32 brightness;
+	u32 alpha;
+};
+
 struct dsi_backlight_config {
 	enum dsi_backlight_type type;
 	enum bl_update_flag bl_update;
@@ -244,6 +250,10 @@ struct dsi_panel {
 	bool hbm_from_doze;	/* HBM interrupted HLPM, go back afterwards */
 	bool sunnyscreen;	/* outdoor (sunlight) mode */
 	u32 lut_mode;		/* panel color mode, DSI_CMD_SET_LUT0 + n */
+	bool hbm_enabled;	/* HBM requested through sysfs */
+
+	struct brightness_alpha_pair *fod_dim_lut;
+	u32 fod_dim_lut_count;
 #endif
 
 	struct dsi_panel_exd_config exd_config;
@@ -362,6 +372,7 @@ int dsi_panel_set_hbm(struct dsi_panel *panel, bool mode);
 int dsi_panel_set_doze_backlight(struct dsi_panel *panel, u32 bl_lvl);
 int dsi_panel_set_sunnyscreen(struct dsi_panel *panel, bool enable);
 int dsi_panel_set_lut_mode(struct dsi_panel *panel, u32 mode);
+u32 dsi_panel_get_fod_dim_alpha(struct dsi_panel *panel);
 #endif
 
 #endif /* _DSI_PANEL_H_ */

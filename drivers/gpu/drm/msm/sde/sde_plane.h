@@ -21,6 +21,7 @@
 
 #include <drm/drm_crtc.h>
 
+#include <uapi/drm/sde_drm.h>
 #include "msm_prop.h"
 #include "sde_kms.h"
 #include "sde_hw_mdss.h"
@@ -184,6 +185,14 @@ struct sde_multirect_plane_states {
  */
 #define sde_plane_get_property(S, X) ((S) && ((X) < PLANE_PROP_COUNT) ? \
 	((S)->property_values[(X)].value) : 0)
+
+#define sde_plane_get_zpos(S) \
+	((u32)sde_plane_get_property(S, PLANE_PROP_ZPOS) & \
+	 ~FOD_PRESSED_LAYER_ZORDER)
+
+#define sde_plane_is_fod_layer(S) \
+	(!!((u32)sde_plane_get_property(S, PLANE_PROP_ZPOS) & \
+	    FOD_PRESSED_LAYER_ZORDER))
 
 /**
  * sde_plane_pipe - return sspp identifier for the given plane

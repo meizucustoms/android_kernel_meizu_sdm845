@@ -374,6 +374,8 @@ struct sde_drm_color {
 /* Total number of supported dim layers */
 #define SDE_MAX_DIM_LAYERS 7
 
+#define FOD_PRESSED_LAYER_ZORDER 0x20000000u
+
 /* SDE_DRM_DIM_LAYER_CONFIG_FLAG - flags for Dim Layer */
 /* Color fill inside of the rect, including border */
 #define SDE_DRM_DIM_LAYER_INCLUSIVE     0x1

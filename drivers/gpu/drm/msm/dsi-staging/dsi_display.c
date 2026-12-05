@@ -4978,7 +4978,29 @@ static ssize_t dsi_display_lut_store(struct device *dev,
 static DEVICE_ATTR(lut, 0644,
 			dsi_display_lut_show,
 			dsi_display_lut_store);
-static DEVICE_ATTR(DC_Enable, 0644,
+
+static ssize_t dsi_display_fod_ui_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display)
+		return -EINVAL;
+
+	return snprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&display->fod_ui));
+}
+
+static DEVICE_ATTR(fod_ui, 0444,
+			dsi_display_fod_ui_show,
+			NULL);
+
+void dsi_display_set_fod_ui(struct dsi_display *display, bool status)
+{
+	struct device *dev = &display->pdev->dev;
+
+	atomic_set(&display->fod_ui, status);
+	sysfs_notify(&dev->kobj, NULL, dev_attr_fod_ui.attr.name);
+}
 #endif
 
 static struct attribute *vendor_features_fs_attrs[] = {
@@ -4986,6 +5008,7 @@ static struct attribute *vendor_features_fs_attrs[] = {
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	&dev_attr_sunnyscreen.attr,
 	&dev_attr_lut.attr,
+	&dev_attr_fod_ui.attr,
 #endif
 	NULL,
 };

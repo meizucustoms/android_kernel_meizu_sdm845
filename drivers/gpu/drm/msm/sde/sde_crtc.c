@@ -4429,8 +4429,8 @@ static int pstate_cmp(const void *a, const void *b)
 	int rc = 0;
 	int pa_zpos, pb_zpos;
 
-	pa_zpos = sde_plane_get_property(pa->sde_pstate, PLANE_PROP_ZPOS);
-	pb_zpos = sde_plane_get_property(pb->sde_pstate, PLANE_PROP_ZPOS);
+	pa_zpos = sde_plane_get_zpos(pa->sde_pstate);
+	pb_zpos = sde_plane_get_zpos(pb->sde_pstate);
 
 	if (pa_zpos != pb_zpos)
 		rc = pa_zpos - pb_zpos;
@@ -4714,8 +4714,8 @@ static int sde_crtc_atomic_check(struct drm_crtc *crtc,
 
 		pstates[cnt].sde_pstate = to_sde_plane_state(pstate);
 		pstates[cnt].drm_pstate = pstate;
-		pstates[cnt].stage = sde_plane_get_property(
-				pstates[cnt].sde_pstate, PLANE_PROP_ZPOS);
+		pstates[cnt].stage = sde_plane_get_zpos(
+				pstates[cnt].sde_pstate);
 		pstates[cnt].pipe_id = sde_plane_pipe(plane);
 
 		/* check dim layer stage with every plane */
