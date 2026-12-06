@@ -4052,9 +4052,9 @@ void wm_halo_read_calibration_work(struct work_struct *work)
 		}
 
 		ret = sscanf(cal, "%d %d %d %d %d %d",
-			&dsp->cal[0].cal_status, &dsp->cal[0].cal_chksum,
-			&dsp->cal[0].cal_z, 	 &dsp->cal[1].cal_status,
-			&dsp->cal[1].cal_chksum, &dsp->cal[1].cal_z);
+			&dsp->cal[1].cal_status, &dsp->cal[1].cal_chksum,
+			&dsp->cal[1].cal_z,	 &dsp->cal[0].cal_status,
+			&dsp->cal[0].cal_chksum, &dsp->cal[0].cal_z);
 		if (ret != 6) {
 			pr_err("%s: parsing calibration data has failed (%d): %s\n", 
 				__func__, ret, cal);
@@ -4065,11 +4065,11 @@ void wm_halo_read_calibration_work(struct work_struct *work)
 		if (ret < 0)
 			dev_err(dsp->dev, "CSPL didn't apply calibration: %d\n", ret);
 
-		pr_info("%s: 0 (main, left) [%d, %d, %d], 1 (sub, right) [%d %d %d]\n", __func__,
+		pr_info("%s: 0 (spk, right) [%d, %d, %d], 1 (rcv, left) [%d %d %d]\n", __func__,
 				dsp->cal[0].cal_status, dsp->cal[0].cal_chksum,
 				dsp->cal[0].cal_z, dsp->cal[1].cal_status,
 				dsp->cal[1].cal_chksum, dsp->cal[1].cal_z);
-		complete(&dsp->calibration_loaded);
+		complete_all(&dsp->calibration_loaded);
 		return;
 	}
 
