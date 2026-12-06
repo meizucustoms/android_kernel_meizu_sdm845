@@ -283,8 +283,19 @@ static int msm_crus_send_usecase(int usecase)
 {
 	struct crus_rx_run_case_ctrl_t case_ctrl;
 
-	if (!usecase)
+	switch (usecase) {
+	case 1:
+		usecase = 0;
+		break;
+	case 2:
+		usecase = 1;
+		break;
+	case 3:
+		usecase = 3;
+		break;
+	default:
 		return 0;
+	}
 
 	case_ctrl.status_l = 1;
 	case_ctrl.status_r = 1;
