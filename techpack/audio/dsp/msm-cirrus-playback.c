@@ -34,7 +34,6 @@
 static struct device *crus_sp_device;
 static atomic_t crus_sp_misc_usage_count;
 
-static struct crus_single_data_t crus_enable;
 
 static struct crus_sp_ioctl_header crus_sp_hdr;
 static struct cirrus_cal_result_t crus_sp_cal_rslt = {
@@ -389,51 +388,17 @@ static int msm_routing_crus_sp_enable(struct snd_kcontrol *kcontrol,
 				      struct snd_ctl_elem_value *ucontrol)
 {
 	const int crus_set = ucontrol->value.integer.value[0];
-	int ret = 0;
 
-	if (crus_set > 255) {
-		pr_err("Cirrus SP Enable: Invalid entry; Enter 0 to DISABLE, 1 to ENABLE; 2-255 are reserved for debug\n");
+	if (crus_set < 0 || crus_set > 1)
 		return -EINVAL;
-	}
+
+	pr_info("Cirrus SP Enable: Config %s\n", crus_set ? "ENABLE" : "DISABLE");
 
 	mutex_lock(&crus_sp_lock);
-
-	switch (crus_set) {
-	case 0: /* "Config SP Disable" */
-		pr_info("Cirrus SP Enable: Config DISABLE\n");
-		crus_enable.value = 0;
-		cirrus_sp_en = 0;
-		break;
-	case 1: /* "Config SP Enable" */
-		pr_info("Cirrus SP Enable: Config ENABLE\n");
-		crus_enable.value = 1;
-		cirrus_sp_en = 1;
-		break;
-	default:
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	if (crus_afe_set_param(cirrus_ff_port, CIRRUS_SP,
-				CIRRUS_SP_ENABLE,
-				sizeof(struct crus_single_data_t),
-				(void *)&crus_enable)) {
-		ret = -EPERM;
-		goto exit;
-	}
-
-	if (crus_afe_set_param(cirrus_fb_port, CIRRUS_SP,
-				CIRRUS_SP_ENABLE,
-				sizeof(struct crus_single_data_t),
-				(void *)&crus_enable)) {
-		ret = -EPERM;
-		goto exit;
-	}
-
-exit:
+	cirrus_sp_en = crus_set;
 	mutex_unlock(&crus_sp_lock);
 
-	return ret;
+	return 0;
 }
 
 static int msm_routing_crus_sp_enable_get(struct snd_kcontrol *kcontrol,
@@ -468,12 +433,9 @@ static int msm_routing_crus_sp_usecase(struct snd_kcontrol *kcontrol,
 	mutex_lock(&crus_sp_lock);
 
 	cirrus_sp_usecase = crus_set;
-	if (msm_crus_send_usecase(cirrus_sp_usecase)) {
-		ret = -EPERM;
-		goto exit;
-	}
+	if (cirrus_sp_ff_port_started)
+		msm_crus_send_usecase(cirrus_sp_usecase);
 
-exit:
 	mutex_unlock(&crus_sp_lock);
 
 	return ret;
