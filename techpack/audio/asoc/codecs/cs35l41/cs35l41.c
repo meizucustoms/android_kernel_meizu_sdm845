@@ -1834,6 +1834,8 @@ int cs35l41_probe(struct cs35l41_private *cs35l41,
 	dev_info(cs35l41->dev, "Cirrus Logic CS35L41 (%x), Revision: %02X\n",
 			regid, reg_revid);
 
+	return 0;
+
 err:
 	regulator_bulk_disable(cs35l41->num_supplies, cs35l41->supplies);
 	return ret;
