@@ -857,13 +857,13 @@ static int crus_sp_release(struct inode *inode, struct file *f)
 }
 
 int msm_crus_apply_calibration(struct wm_adsp *dsp) {
-	crus_sp_cal_rslt.status_l = dsp->cal[0].cal_status;
-	crus_sp_cal_rslt.checksum_l = dsp->cal[0].cal_chksum;
-	crus_sp_cal_rslt.z_l = dsp->cal[0].cal_z;
+	crus_sp_cal_rslt.status_l = dsp->cal[1].cal_status;
+	crus_sp_cal_rslt.checksum_l = dsp->cal[1].cal_chksum;
+	crus_sp_cal_rslt.z_l = dsp->cal[1].cal_z;
 
-	crus_sp_cal_rslt.status_r = dsp->cal[1].cal_status;
-	crus_sp_cal_rslt.checksum_r = dsp->cal[1].cal_chksum;
-	crus_sp_cal_rslt.z_r = dsp->cal[1].cal_z;
+	crus_sp_cal_rslt.status_r = dsp->cal[0].cal_status;
+	crus_sp_cal_rslt.checksum_r = dsp->cal[0].cal_chksum;
+	crus_sp_cal_rslt.z_r = dsp->cal[0].cal_z;
 
 	pr_info("%s: left [%d, %d, %d], right [%d %d %d]\n", __func__,
 		crus_sp_cal_rslt.status_l, crus_sp_cal_rslt.checksum_l,
