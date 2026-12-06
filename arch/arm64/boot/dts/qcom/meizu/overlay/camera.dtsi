@@ -124,7 +124,7 @@
 		gpio-req-tbl-num = <0>;
 		gpio-req-tbl-flags = <0>;
 		gpio-req-tbl-label = "FLASH_STROBE";
-		status = "ok";
+		status = "disabled";
 	};
 
 	cam_vio_regulator: gpio-regulator@0 {
@@ -308,7 +308,7 @@
 		sensor-position-pitch = <0>;
 		sensor-position-yaw = <180>;
 		actuator-src = <&actuator_rear_aux>;
-		led-flash-src = <&led_flash_rear_aux>;
+		led-flash-src = <&led_flash_rear>;
 		eeprom-src = <&eeprom_rear_aux>;
 		cam_vdig-supply = <&ext_twl_buck2_ldo_reg>;
 		cam_vio-supply = <&pm8998_lvs1>;
