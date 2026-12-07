@@ -9,3 +9,7 @@ config MEIZU_SWITCH_CHARGER
 config MEIZU_UI_SOC
 	bool "Meizu smoothed battery level"
 	depends on MACH_MEIZU_SDM845
+
+config BATTERY_OZ8806
+	bool "O2Micro OZ8806 fuel gauge"
+	depends on MACH_MEIZU_SDM845 && I2C
