@@ -3373,6 +3373,13 @@ resched:
 			msecs_to_jiffies(fg_sram_dump_period_ms));
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static struct power_supply_desc fg_psy_desc;
+#define FG_PSY_NAME	fg_psy_desc.name
+#else
+#define FG_PSY_NAME	"bms"
+#endif
+
 static int fg_sram_dump_sysfs(const char *val, const struct kernel_param *kp)
 {
 	int rc;
@@ -3389,7 +3396,7 @@ static int fg_sram_dump_sysfs(const char *val, const struct kernel_param *kp)
 	if (fg_sram_dump == old_val)
 		return 0;
 
-	bms_psy = power_supply_get_by_name("bms");
+	bms_psy = power_supply_get_by_name(FG_PSY_NAME);
 	if (!bms_psy) {
 		pr_err("bms psy not found\n");
 		return -ENODEV;
@@ -3429,7 +3436,7 @@ static int fg_restart_sysfs(const char *val, const struct kernel_param *kp)
 		return -EINVAL;
 	}
 
-	bms_psy = power_supply_get_by_name("bms");
+	bms_psy = power_supply_get_by_name(FG_PSY_NAME);
 	if (!bms_psy) {
 		pr_err("bms psy not found\n");
 		return 0;
@@ -4145,6 +4152,12 @@ static int fg_psy_set_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_RESISTANCE:
 		rc = fg_force_esr_meas(chip);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_RESTART:
+		if (pval->intval)
+			rc = __fg_restart(chip);
+		break;
+#endif
 	case POWER_SUPPLY_PROP_CHARGE_QNOVO_ENABLE:
 		rc = fg_prepare_for_qnovo(chip, pval->intval);
 		break;
@@ -4326,7 +4339,11 @@ static enum power_supply_property fg_psy_props[] = {
 	POWER_SUPPLY_PROP_REAL_CAPACITY,
 };
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static struct power_supply_desc fg_psy_desc = {
+#else
 static const struct power_supply_desc fg_psy_desc = {
+#endif
 	.name = "bms",
 	.type = POWER_SUPPLY_TYPE_BMS,
 	.properties = fg_psy_props,
@@ -5827,6 +5844,11 @@ static int fg_gen3_probe(struct platform_device *pdev)
 		else
 			chip->esr_wakeup_ms = 140000;	/* 140 seconds */
 	}
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	of_property_read_string(chip->dev->of_node, "meizu,psy-name",
+				&fg_psy_desc.name);
+#endif
 
 	/* Register the power supply */
 	fg_psy_cfg.drv_data = chip;
