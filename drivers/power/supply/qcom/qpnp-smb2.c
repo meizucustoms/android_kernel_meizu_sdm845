@@ -314,6 +314,11 @@ static int smb2_parse_dt(struct smb2 *chip)
 	chip->dt.hvdcp_disable = of_property_read_bool(node,
 						"qcom,hvdcp-disable");
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	chg->bms_psy_name = of_property_read_bool(node, "meizu,used-ui-soc") ?
+			    "ui_soc" : "bms";
+#endif
+
 	of_property_read_u32(node, "qcom,chg-inhibit-threshold-mv",
 				&chip->dt.chg_inhibit_thr_mv);
 	if ((chip->dt.chg_inhibit_thr_mv < 0 ||
@@ -381,6 +386,10 @@ static enum power_supply_property smb2_usb_props[] = {
 	POWER_SUPPLY_PROP_SDP_CURRENT_MAX,
 	POWER_SUPPLY_PROP_CONNECTOR_TYPE,
 	POWER_SUPPLY_PROP_MOISTURE_DETECTED,
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	POWER_SUPPLY_PROP_DCP_MODE,
+	POWER_SUPPLY_PROP_AICL_ENABLE,
+#endif
 };
 
 static int smb2_usb_get_prop(struct power_supply *psy,
@@ -407,6 +416,10 @@ static int smb2_usb_get_prop(struct power_supply *psy,
 		   || (chg->connector_type == POWER_SUPPLY_CONNECTOR_MICRO_USB))
 		   && (chg->real_charger_type == POWER_SUPPLY_TYPE_USB))
 			val->intval = 0;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+		else if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_CDP)
+			val->intval = 0;
+#endif
 		else
 			val->intval = 1;
 		if (chg->real_charger_type == POWER_SUPPLY_TYPE_UNKNOWN)
@@ -506,6 +519,14 @@ static int smb2_usb_get_prop(struct power_supply *psy,
 		val->intval = get_client_vote(chg->disable_power_role_switch,
 					      MOISTURE_VOTER);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_DCP_MODE:
+		val->intval = chg->dcp_mode;
+		break;
+	case POWER_SUPPLY_PROP_AICL_ENABLE:
+		rc = smblib_get_prop_aicl_enable(chg, val);
+		break;
+#endif
 	default:
 		pr_err("get prop %d is not supported in usb\n", psp);
 		rc = -EINVAL;
@@ -576,6 +597,14 @@ static int smb2_usb_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_SDP_CURRENT_MAX:
 		rc = smblib_set_prop_sdp_current_max(chg, val);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_DCP_MODE:
+		rc = smblib_set_prop_dcp_mode(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_AICL_ENABLE:
+		rc = smblib_set_prop_aicl_enable(chg, val);
+		break;
+#endif
 	default:
 		pr_err("set prop %d is not supported\n", psp);
 		rc = -EINVAL;
@@ -1018,6 +1047,10 @@ static enum power_supply_property smb2_batt_props[] = {
 	POWER_SUPPLY_PROP_TIME_TO_FULL_NOW,
 	POWER_SUPPLY_PROP_CYCLE_COUNT,
 	POWER_SUPPLY_PROP_FCC_STEPPER_ENABLE,
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	POWER_SUPPLY_PROP_SKIN_TEMP,
+	POWER_SUPPLY_PROP_REAL_STATUS,
+#endif
 };
 
 static int smb2_batt_get_prop(struct power_supply *psy,
@@ -1132,10 +1165,23 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+#ifndef CONFIG_MACH_MEIZU_SDM845
 	case POWER_SUPPLY_PROP_TEMP:
+#endif
 	case POWER_SUPPLY_PROP_TIME_TO_FULL_NOW:
 		rc = smblib_get_prop_from_bms(chg, psp, val);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_TEMP:
+		rc = smblib_get_prop_batt_temp(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_SKIN_TEMP:
+		rc = smblib_get_prop_skin_temp(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_REAL_STATUS:
+		rc = smblib_get_prop_batt_status(chg, val);
+		break;
+#endif
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
 		rc = smblib_get_prop_from_bms(chg, psp, val);
 		if (!rc)
@@ -1248,6 +1294,11 @@ static int smb2_batt_set_prop(struct power_supply *psy,
 		chg->die_health = val->intval;
 		power_supply_changed(chg->batt_psy);
 		break;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_TEMP:
+		rc = smblib_set_prop_batt_temp(chg, val);
+		break;
+#endif
 	default:
 		rc = -EINVAL;
 	}
@@ -1271,6 +1322,9 @@ static int smb2_batt_prop_is_writeable(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_STEP_CHARGING_ENABLED:
 	case POWER_SUPPLY_PROP_SW_JEITA_ENABLED:
 	case POWER_SUPPLY_PROP_DIE_HEALTH:
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	case POWER_SUPPLY_PROP_TEMP:
+#endif
 		return 1;
 	default:
 		break;
@@ -2414,6 +2468,10 @@ static int smb2_probe(struct platform_device *pdev)
 	chg->mode = PARALLEL_MASTER;
 	chg->irq_info = smb2_irqs;
 	chg->die_health = -EINVAL;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	chg->dcp_mode = 0;
+	chg->batt_temp_override = BATT_TEMP_OVERRIDE_NONE;
+#endif
 	chg->name = "PMI";
 	chg->audio_headset_drp_wait_ms = &__audio_headset_drp_wait_ms;
 

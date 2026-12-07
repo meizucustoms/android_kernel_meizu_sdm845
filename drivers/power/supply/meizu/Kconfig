@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0
+# SPDX-FileCopyrightText: The LineageOS Project
+
+config MEIZU_USB_THERMAL
+	bool "Meizu USB connector thermal monitor"
+	depends on MACH_MEIZU_SDM845 && SENSORS_QPNP_ADC_VOLTAGE
+
+config MEIZU_SWITCH_CHARGER
+	bool "Meizu switch charger"
+	depends on MACH_MEIZU_SDM845 && QPNP_SMB2
+
+config MEIZU_UI_SOC
+	bool "Meizu smoothed battery level"
+	depends on MACH_MEIZU_SDM845
+
+config BATTERY_OZ8806
+	bool "O2Micro OZ8806 fuel gauge"
+	depends on MACH_MEIZU_SDM845 && I2C

@@ -55,6 +55,8 @@ struct votable {
 	struct dentry		*force_val_ent;
 	bool			force_active;
 	struct dentry		*force_active_ent;
+	char			*lock_client;
+	int			lock_type;
 };
 
 /**
@@ -288,6 +290,36 @@ int get_effective_result(struct votable *votable)
 	value = get_effective_result_locked(votable);
 	unlock_votable(votable);
 	return value;
+}
+
+int vote_lock_effect(struct votable *votable, const char *client_str)
+{
+	lock_votable(votable);
+	if (votable->lock_client) {
+		unlock_votable(votable);
+		return -EBUSY;
+	}
+
+	votable->lock_type = votable->type;
+	votable->lock_client = kstrdup(client_str, GFP_KERNEL);
+	unlock_votable(votable);
+	return 0;
+}
+
+int vote_unlock_effect(struct votable *votable, const char *client_str)
+{
+	int rc = -EINVAL;
+
+	lock_votable(votable);
+	if (votable->lock_client &&
+	    !strcmp(votable->lock_client, client_str)) {
+		votable->type = votable->lock_type;
+		kfree(votable->lock_client);
+		votable->lock_client = NULL;
+		rc = 0;
+	}
+	unlock_votable(votable);
+	return rc;
 }
 
 /**
@@ -690,6 +722,7 @@ void destroy_votable(struct votable *votable)
 	for (i = 0; i < votable->num_clients && votable->client_strs[i]; i++)
 		kfree(votable->client_strs[i]);
 
+	kfree(votable->lock_client);
 	kfree(votable->name);
 	kfree(votable);
 }
