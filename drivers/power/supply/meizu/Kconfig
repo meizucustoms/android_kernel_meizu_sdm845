@@ -5,3 +5,7 @@ config MEIZU_USB_THERMAL
 config MEIZU_SWITCH_CHARGER
 	bool "Meizu switch charger"
 	depends on MACH_MEIZU_SDM845 && QPNP_SMB2
+
+config MEIZU_UI_SOC
+	bool "Meizu smoothed battery level"
+	depends on MACH_MEIZU_SDM845
