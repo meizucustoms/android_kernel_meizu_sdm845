@@ -35,6 +35,8 @@ const char *get_effective_client(struct votable *votable);
 const char *get_effective_client_locked(struct votable *votable);
 int vote(struct votable *votable, const char *client_str, bool state, int val);
 int rerun_election(struct votable *votable);
+int vote_lock_effect(struct votable *votable, const char *client_str);
+int vote_unlock_effect(struct votable *votable, const char *client_str);
 struct votable *find_votable(const char *name);
 struct votable *create_votable(const char *name,
 				int votable_type,
