@@ -314,6 +314,11 @@ static int smb2_parse_dt(struct smb2 *chip)
 	chip->dt.hvdcp_disable = of_property_read_bool(node,
 						"qcom,hvdcp-disable");
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	chg->bms_psy_name = of_property_read_bool(node, "meizu,used-ui-soc") ?
+			    "ui_soc" : "bms";
+#endif
+
 	of_property_read_u32(node, "qcom,chg-inhibit-threshold-mv",
 				&chip->dt.chg_inhibit_thr_mv);
 	if ((chip->dt.chg_inhibit_thr_mv < 0 ||
@@ -1044,6 +1049,7 @@ static enum power_supply_property smb2_batt_props[] = {
 	POWER_SUPPLY_PROP_FCC_STEPPER_ENABLE,
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	POWER_SUPPLY_PROP_SKIN_TEMP,
+	POWER_SUPPLY_PROP_REAL_STATUS,
 #endif
 };
 
@@ -1171,6 +1177,9 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_SKIN_TEMP:
 		rc = smblib_get_prop_skin_temp(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_REAL_STATUS:
+		rc = smblib_get_prop_batt_status(chg, val);
 		break;
 #endif
 	case POWER_SUPPLY_PROP_CURRENT_NOW:

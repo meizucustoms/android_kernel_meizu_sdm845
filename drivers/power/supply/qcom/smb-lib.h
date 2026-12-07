@@ -390,6 +390,7 @@ struct smb_charger {
 	int			die_health;
 #ifdef CONFIG_MACH_MEIZU_SDM845
 	int			dcp_mode;
+	const char		*bms_psy_name;
 	int			batt_temp_override;
 #endif
 };
