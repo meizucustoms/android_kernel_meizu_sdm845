@@ -24,6 +24,7 @@
 #include <linux/power_supply.h>
 #include <linux/pm_wakeup.h>
 #include <linux/slab.h>
+#include <linux/usb/usbpd.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
 
@@ -31,6 +32,7 @@
 #define MZ_VOTER		"MZ_SWITCH_CHARGER_VOTER"
 
 #define THREAD_INTERVAL_NS	(20ULL * NSEC_PER_SEC)
+#define PD_RETRY_INTERVAL_NS	(1ULL * NSEC_PER_SEC)
 #define FAST_SOC_MAX		89
 #define FUSB_TRIGGER_MAX	2
 #define RAISE_RETRIES		2
@@ -43,16 +45,20 @@
 #define ICL_DECREASE_UA		75000
 #define DECREASE_WAIT_MS	500
 #define DECREASE_TRIES		5
+#define PD_SAFE_UV		5000000
+#define PD_FAST_UV		9000000
+#define PD_RETRIES		10
 
 enum {
 	CHG_TYPE_NULL,
 	CHG_TYPE_NORMAL,
 	CHG_TYPE_8V,
 	CHG_TYPE_PE10,
+	CHG_TYPE_PD,
 };
 
 static const char * const fast_charge_type_string[] = {
-	"NULL", "NULL", "PE2.0", "PE1.0",
+	"NULL", "NULL", "PE2.0", "PE1.0", "PD",
 };
 
 static const char * const type_text[] = {
@@ -63,7 +69,7 @@ static const char * const type_text[] = {
 };
 
 static const int normal_voltage_table[] = {
-	0, 4000000, 7000000, 8000000,
+	0, 4000000, 7000000, 8000000, 9000000,
 };
 
 struct charge_standard {
@@ -244,6 +250,10 @@ struct switch_charger {
 	int			fusb_gpio;
 	int			fusb_count;
 	int			fusb_low;
+	struct usbpd		*pd;
+	int			pd_active;
+	int			pd_retries;
+	bool			pd_busy;
 };
 
 static RAW_NOTIFIER_HEAD(mz_charger_wakeup_chain);
@@ -679,9 +689,51 @@ static void switch_charger_select_standards(struct switch_charger *chip)
 	merge_standard(&chip->result, chip->fusb_std);
 }
 
+static struct usbpd *switch_charger_get_usbpd(struct switch_charger *chip)
+{
+	struct usbpd *pd;
+
+	if (chip->pd)
+		return chip->pd;
+
+	pd = devm_usbpd_get_by_phandle(chip->dev, "usbpd");
+	if (IS_ERR_OR_NULL(pd))
+		return NULL;
+
+	chip->pd = pd;
+	return pd;
+}
+
+static int switch_charger_pd_fast_charge(struct switch_charger *chip)
+{
+	struct usbpd *pd = switch_charger_get_usbpd(chip);
+	int uv;
+
+	power_supply_set_dcp_mode(chip->usb_psy, 0);
+	if (!pd)
+		return chip->result.icl;
+
+	uv = usbpd_select_fixed_pdo(pd, chip->result.fast ?
+				    PD_FAST_UV : PD_SAFE_UV);
+	if (uv == -EBUSY && chip->pd_retries > 0) {
+		chip->pd_retries--;
+		chip->pd_busy = true;
+	} else if (uv > 0) {
+		chip->state = uv > PD_SAFE_UV ? CHG_TYPE_PD : CHG_TYPE_NORMAL;
+	} else {
+		pr_err("Couldn't select PD %duV rc=%d\n", chip->result.fast ?
+		       PD_FAST_UV : PD_SAFE_UV, uv);
+	}
+
+	return chip->result.icl;
+}
+
 static int switch_charger_fast_charge(struct switch_charger *chip)
 {
 	int vbus, i;
+
+	if (chip->real_type == POWER_SUPPLY_TYPE_USB_PD)
+		return switch_charger_pd_fast_charge(chip);
 
 	if (!chip->result.fast) {
 		if (chip->state == CHG_TYPE_PE10) {
@@ -758,6 +810,7 @@ static void switch_charger_update(struct switch_charger *chip)
 	struct charger_info *info = &chip->info;
 	int icl, fcc, vbus, type;
 
+	chip->pd_busy = false;
 	switch_charger_update_info(chip);
 	switch_charger_select_standards(chip);
 
@@ -792,7 +845,8 @@ static void switch_charger_update(struct switch_charger *chip)
 		get_effective_result(chip->fcc_votable) / 1000,
 		get_effective_result(chip->usb_icl_votable) / 1000);
 
-	alarm_start_relative(&chip->alarm, ns_to_ktime(THREAD_INTERVAL_NS));
+	alarm_start_relative(&chip->alarm, ns_to_ktime(chip->pd_busy ?
+			     PD_RETRY_INTERVAL_NS : THREAD_INTERVAL_NS));
 }
 
 static void switch_charger_reset(struct switch_charger *chip, bool online)
@@ -804,6 +858,7 @@ static void switch_charger_reset(struct switch_charger *chip, bool online)
 	atomic_set(&chip->raise_retries, online ? RAISE_RETRIES : 0);
 	chip->recharge_count = RECHARGE_COUNT;
 	chip->screen_on = 1;
+	chip->pd_retries = PD_RETRIES;
 	mutex_unlock(&chip->lock);
 
 	vote(chip->usb_icl_votable, MZ_VOTER, true, 500000);
@@ -814,7 +869,7 @@ static void status_change_work(struct work_struct *work)
 {
 	struct switch_charger *chip = container_of(work, struct switch_charger,
 						   status_change_work.work);
-	int online = 0, rc;
+	int online = 0, pd_active = 0, rc;
 
 	rc = psy_get_int(chip->usb_psy, POWER_SUPPLY_PROP_ONLINE, &online);
 	if (rc)
@@ -827,6 +882,18 @@ static void status_change_work(struct work_struct *work)
 			pr_err("Couldn't get pc_port online rc=%d\n", rc);
 	} else {
 		online = 1;
+	}
+
+	rc = psy_get_int(chip->usb_psy, POWER_SUPPLY_PROP_PD_ACTIVE,
+			 &pd_active);
+	if (!rc && pd_active != chip->pd_active) {
+		chip->pd_active = pd_active;
+		if (online && chip->online == online) {
+			mutex_lock(&chip->lock);
+			chip->pd_retries = PD_RETRIES;
+			mutex_unlock(&chip->lock);
+			switch_charger_wake_thread(chip);
+		}
 	}
 
 	if (chip->online == online)
