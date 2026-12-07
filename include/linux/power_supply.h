@@ -309,6 +309,8 @@ enum power_supply_property {
 	POWER_SUPPLY_PROP_DCP_MODE,
 	POWER_SUPPLY_PROP_AICL_ENABLE,
 	POWER_SUPPLY_PROP_SKIN_TEMP,
+	POWER_SUPPLY_PROP_REAL_STATUS,
+	POWER_SUPPLY_PROP_RESTART,
 	/* Local extensions of type int64_t */
 	POWER_SUPPLY_PROP_CHARGE_COUNTER_EXT,
 	/* Properties of type `const char *' */

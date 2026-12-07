@@ -636,13 +636,19 @@ static const struct apsd_result *smblib_update_usb_type(struct smb_charger *chg)
 	return apsd_result;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#define SMB_BMS_PSY_NAME(chg)	((chg)->bms_psy_name ?: "bms")
+#else
+#define SMB_BMS_PSY_NAME(chg)	"bms"
+#endif
+
 static int smblib_notifier_call(struct notifier_block *nb,
 		unsigned long ev, void *v)
 {
 	struct power_supply *psy = v;
 	struct smb_charger *chg = container_of(nb, struct smb_charger, nb);
 
-	if (!strcmp(psy->desc->name, "bms")) {
+	if (!strcmp(psy->desc->name, SMB_BMS_PSY_NAME(chg))) {
 		if (!chg->bms_psy)
 			chg->bms_psy = psy;
 		if (ev == PSY_EVENT_PROP_CHANGED)
@@ -5546,7 +5552,7 @@ int smblib_init(struct smb_charger *chg)
 			return rc;
 		}
 
-		chg->bms_psy = power_supply_get_by_name("bms");
+		chg->bms_psy = power_supply_get_by_name(SMB_BMS_PSY_NAME(chg));
 		chg->pl.psy = power_supply_get_by_name("parallel");
 		if (chg->pl.psy) {
 			rc = smblib_stat_sw_override_cfg(chg, false);
