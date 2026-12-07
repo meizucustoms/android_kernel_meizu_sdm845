@@ -44,26 +44,7 @@
 	};
 };
 
-#ifndef MZ_M1892
-&qupv3_se7_i2c {
-	status = "ok";
-	qcom,clk-freq-out = <1000000>;
-
-	aw8691@5a {
-		compatible = "awinic,aw869x_haptic";
-		reg = <0x5a>;
-
-		reset-gpio = <&tlmm 44 0x0>;
-		irq-gpio = <&tlmm 69 0x0>;
-
-		pinctrl-names = "default";
-		pinctrl-0 = <&haptic_default>;
-	};
-};
-#endif
-
 &gpio_keys {
-	pinctrl-0 = <&key_vol_up_default>;
 	/delete-node/ cam_focus;
 	/delete-node/ cam_snapshot;
 

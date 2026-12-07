@@ -6,9 +6,9 @@ ifeq ($(CONFIG_MACH_MEIZU_M1892),y)
 sdm845-v2.1-mtp-overlay-meizu-m1892.dtbo-base := sdm845-v2.1-meizu-m1892.dtb
 else
 	dtbo-$(CONFIG_ARCH_SDM845) += \
-		sdm845-v2.1-mtp-overlay-meizu.dtbo
+		sdm845-v2.1-mtp-overlay-meizu-m1882.dtbo
 
-sdm845-v2.1-mtp-overlay-meizu.dtbo-base := sdm845-v2.1-meizu.dtb
+sdm845-v2.1-mtp-overlay-meizu-m1882.dtbo-base := sdm845-v2.1-meizu-m1882.dtb
 endif
 else
 

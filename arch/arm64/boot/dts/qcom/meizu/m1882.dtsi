@@ -1,62 +1,28 @@
+/*
+ * Copyright (c) 2024, MeizuCustoms enthusiasts
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "sdm845-meizu.dtsi"
+
 &tlmm {
-	pmx_ap_sde {
-		sde_dsi_ap_active: sde_dsi_ap_active {
-			mux {
-				pins = "gpio6", "gpio52";
-				function = "gpio";
-			};
-			config {
-				pins = "gpio6", "gpio52";
-				drive-strength = <8>;
-				bias-disable;
-			};
-		};
-
-		sde_dsi_ap_suspend: sde_dsi_ap_suspend {
-			mux {
-				pins = "gpio6", "gpio52";
-				function = "gpio";
-			};
-			config {
-				pins = "gpio6", "gpio52";
-				drive-strength = <2>;
-				bias-pull-down;
-			};
-		};
-	};
-
-	tp_pins_tp_rst_output0: tp_pins_tp_rst_output0 {
-		mux {
-			pins = "gpio126";
-			function = "gpio";
-		};
-		config {
-			pins = "gpio126";
-			bias-disable;
-			output-low;
-		};
-	};
-
-	tp_pins_tp_rst_output1: tp_pins_tp_rst_output1 {
-		mux {
-			pins = "gpio126";
-			function = "gpio";
-		};
-		config {
-			pins = "gpio126";
-			bias-pull-up;
-			output-high;
-		};
-	};
-
 	haptic {
 		haptic_default: haptic_default {
 			mux {
-				pins = "gpio135";
+				pins = "gpio69", "gpio44";
 				function = "gpio";
 			};
+
 			config {
-				pins = "gpio135";
+				pins = "gpio69", "gpio44";
 				drive-strength = <2>;
 				bias-pull-up;
 				input-enable;
@@ -65,19 +31,15 @@
 	};
 };
 
-&qupv3_se4_i2c {
+&qupv3_se14_i2c {
 	status = "ok";
 
-	oz8806@2f {
-		compatible = "o2micro,oz8806";
-		reg = <0x2f>;
-		status = "ok";
-	};
+#include "builtin/twl80125.dtsi"
 };
 
 &ramoops_mem {
-	record-size = <0x4000>;
-	console-size = <0x40000>;
+	record-size = <0x10000>;
+	console-size = <0x10000>;
 };
 
 &qusb_phy0 {
@@ -89,11 +51,11 @@
 		 0x0a 0x184 /* PLL_LOCK_DELAY */
 		 0x19 0xb4  /* PLL_DIGITAL_TIMERS_TWO */
 		 0x40 0x194 /* PLL_BIAS_CONTROL_1 */
-		 0x1c 0x198 /* PLL_BIAS_CONTROL_2 */
+		 0x17 0x198 /* PLL_BIAS_CONTROL_2 */
 		 0x21 0x214 /* PWR_CTRL2 */
 		 0x08 0x220 /* IMP_CTRL1 */
 		 0x58 0x224 /* IMP_CTRL2 */
-		 0x31 0x240 /* TUNE1 */
+		 0x45 0x240 /* TUNE1 */
 		 0x29 0x244 /* TUNE2 */
 		 0xca 0x248 /* TUNE3 */
 		 0x04 0x24c /* TUNE4 */
@@ -113,7 +75,7 @@
 		 0x21 0x214 /* PWR_CTRL2 */
 		 0x00 0x220 /* IMP_CTRL1 */
 		 0x58 0x224 /* IMP_CTRL2 */
-		 0x31 0x240 /* TUNE1 */
+		 0x30 0x240 /* TUNE1 */
 		 0x29 0x244 /* TUNE2 */
 		 0xca 0x248 /* TUNE3 */
 		 0x04 0x24c /* TUNE4 */
@@ -135,7 +97,7 @@
 		 0x21 0x214 /* PWR_CTRL2 */
 		 0x00 0x220 /* IMP_CTRL1 */
 		 0x58 0x224 /* IMP_CTRL2 */
-		 0x31 0x240 /* TUNE1 */
+		 0x20 0x240 /* TUNE1 */
 		 0x29 0x244 /* TUNE2 */
 		 0xca 0x248 /* TUNE3 */
 		 0x04 0x24c /* TUNE4 */
@@ -145,9 +107,9 @@
 };
 
 &pm8998_l14 {
-	qcom,init-mode = <RPMH_REGULATOR_MODE_LPM>;
+	qcom,init-mode = <RPMH_REGULATOR_MODE_HPM>;
 };
 
 &pm8998_l28 {
-	qcom,init-mode = <RPMH_REGULATOR_MODE_LPM>;
+	qcom,init-mode = <RPMH_REGULATOR_MODE_HPM>;
 };

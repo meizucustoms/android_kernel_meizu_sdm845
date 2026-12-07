@@ -1,3 +1,19 @@
+/*
+ * Copyright (c) 2024, MeizuCustoms enthusiasts
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+#include "overlay/dsi-panel-sofef00m-amoled-fhd-cmd-m1892.dtsi"
+#include "sdm845-meizu-overlay.dtsi"
+
 &dsi_sofef00m_amoled_cmd_display {
 	pinctrl-0 = <&sde_dsi_active &sde_dsi_ap_active &sde_te_active>;
 	pinctrl-1 = <&sde_dsi_suspend &sde_dsi_ap_suspend &sde_te_suspend>;
@@ -103,4 +119,8 @@
 
 &ibat_vhigh {
 	temperature = <6400>;
+};
+
+&mtp_batterydata {
+	#include "overlay/battery-m1892-3600mah.dtsi"
 };
