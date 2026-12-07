@@ -53,6 +53,7 @@
 
 &pmi8998_fg {
 	qcom,fg-rsense-sel = <2>;
+	meizu,psy-name = "term";
 };
 
 &switch_charger {
