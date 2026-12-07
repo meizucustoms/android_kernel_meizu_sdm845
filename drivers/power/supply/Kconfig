@@ -523,5 +523,6 @@ config NX30P6093
 	  detected at USBIN.
 
 source "drivers/power/supply/qcom/Kconfig"
+source "drivers/power/supply/meizu/Kconfig"
 
 endif # POWER_SUPPLY

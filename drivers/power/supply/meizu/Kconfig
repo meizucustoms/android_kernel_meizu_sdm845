@@ -1,0 +1,3 @@
+config MEIZU_USB_THERMAL
+	bool "Meizu USB connector thermal monitor"
+	depends on MACH_MEIZU_SDM845 && SENSORS_QPNP_ADC_VOLTAGE
