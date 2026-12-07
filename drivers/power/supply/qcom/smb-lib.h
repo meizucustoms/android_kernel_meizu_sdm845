@@ -228,6 +228,9 @@ struct smb_iio {
 	struct iio_channel	*connector_temp_thr1_chan;
 	struct iio_channel	*connector_temp_thr2_chan;
 	struct iio_channel	*connector_temp_thr3_chan;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	struct iio_channel	*skin_temp_chan;
+#endif
 };
 
 struct reg_info {
@@ -385,6 +388,10 @@ struct smb_charger {
 	int			pulse_cnt;
 
 	int			die_health;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	int			dcp_mode;
+	int			batt_temp_override;
+#endif
 };
 
 int smblib_read(struct smb_charger *chg, u16 addr, u8 *val);
@@ -518,6 +525,21 @@ int smblib_set_prop_pd_voltage_max(struct smb_charger *chg,
 				const union power_supply_propval *val);
 int smblib_set_prop_pd_voltage_min(struct smb_charger *chg,
 				const union power_supply_propval *val);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#define BATT_TEMP_OVERRIDE_NONE		10000
+int smblib_set_prop_dcp_mode(struct smb_charger *chg,
+			     const union power_supply_propval *val);
+int smblib_set_prop_aicl_enable(struct smb_charger *chg,
+				const union power_supply_propval *val);
+int smblib_get_prop_aicl_enable(struct smb_charger *chg,
+				union power_supply_propval *val);
+int smblib_get_prop_skin_temp(struct smb_charger *chg,
+			      union power_supply_propval *val);
+int smblib_get_prop_batt_temp(struct smb_charger *chg,
+			      union power_supply_propval *val);
+int smblib_set_prop_batt_temp(struct smb_charger *chg,
+			      const union power_supply_propval *val);
+#endif
 int smblib_set_prop_boost_current(struct smb_charger *chg,
 				const union power_supply_propval *val);
 int smblib_set_prop_typec_power_role(struct smb_charger *chg,

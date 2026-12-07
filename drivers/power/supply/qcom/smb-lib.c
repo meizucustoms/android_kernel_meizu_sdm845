@@ -24,6 +24,9 @@
 #include "battery.h"
 #include "step-chg-jeita.h"
 #include "storm-watch.h"
+#ifdef CONFIG_MACH_MEIZU_SDM845
+#include <linux/power/meizu_charger.h>
+#endif
 
 #define smblib_err(chg, fmt, ...)		\
 	pr_err("%s: %s: " fmt, chg->name,	\
@@ -466,6 +469,11 @@ static int smblib_set_adapter_allowance(struct smb_charger *chg,
 #define MICRO_5V	5000000
 #define MICRO_9V	9000000
 #define MICRO_12V	12000000
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+static const int dcp_mode_curr[] = { 2000000, 2000000, 3000000 };
+static const int dcp_mode_voltage[] = { MICRO_5V, MICRO_9V, 8000000 };
+#endif
 static int smblib_set_usb_pd_allowed_voltage(struct smb_charger *chg,
 					int min_allowed_uv, int max_allowed_uv)
 {
@@ -2688,6 +2696,13 @@ int smblib_get_prop_input_voltage_settled(struct smb_charger *chg,
 {
 	int rc, pulses;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (chg->dcp_mode) {
+		val->intval = dcp_mode_voltage[chg->dcp_mode];
+		return 0;
+	}
+#endif
+
 	switch (chg->real_charger_type) {
 	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
 		rc = smblib_get_pulse_cnt(chg, &pulses);
@@ -2767,6 +2782,14 @@ static int get_rp_based_dcp_current(struct smb_charger *chg, int typec_mode)
 {
 	int rp_ua;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (chg->dcp_mode)
+		return dcp_mode_curr[chg->dcp_mode];
+
+	return typec_mode == POWER_SUPPLY_TYPEC_SOURCE_HIGH ?
+		TYPEC_HIGH_CURRENT_UA : 2000000;
+#endif
+
 	switch (typec_mode) {
 	case POWER_SUPPLY_TYPEC_SOURCE_HIGH:
 		rp_ua = TYPEC_HIGH_CURRENT_UA;
@@ -2802,6 +2825,11 @@ static int smblib_handle_usb_current(struct smb_charger *chg,
 					int usb_current)
 {
 	int rc = 0, rp_ua, typec_mode;
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (usb_current >= 0)
+		usb_current = USBIN_900MA;
+#endif
 
 	if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_FLOAT) {
 		if (usb_current == -ETIMEDOUT) {
@@ -2861,6 +2889,93 @@ int smblib_set_prop_sdp_current_max(struct smb_charger *chg,
 	return rc;
 }
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+int smblib_set_prop_dcp_mode(struct smb_charger *chg,
+			     const union power_supply_propval *val)
+{
+	if (val->intval < 0 || val->intval >= ARRAY_SIZE(dcp_mode_curr))
+		return -EINVAL;
+
+	if (chg->dcp_mode == val->intval)
+		return 0;
+
+	chg->dcp_mode = val->intval;
+	return vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true,
+		    dcp_mode_curr[chg->dcp_mode]);
+}
+
+int smblib_set_prop_aicl_enable(struct smb_charger *chg,
+				const union power_supply_propval *val)
+{
+	int rc;
+
+	rc = smblib_masked_write(chg, USBIN_AICL_OPTIONS_CFG_REG,
+				 USBIN_AICL_EN_BIT,
+				 val->intval ? USBIN_AICL_EN_BIT : 0);
+	if (rc < 0)
+		smblib_err(chg, "Couldn't configure AICL rc=%d\n", rc);
+
+	return 0;
+}
+
+int smblib_get_prop_aicl_enable(struct smb_charger *chg,
+				union power_supply_propval *val)
+{
+	u8 stat;
+	int rc;
+
+	rc = smblib_read(chg, USBIN_AICL_OPTIONS_CFG_REG, &stat);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't read AICL options rc=%d\n", rc);
+		val->intval = 0;
+		return 0;
+	}
+
+	val->intval = !!(stat & USBIN_AICL_EN_BIT);
+	return 0;
+}
+
+int smblib_get_prop_skin_temp(struct smb_charger *chg,
+			      union power_supply_propval *val)
+{
+	int rc;
+
+	if (IS_ERR_OR_NULL(chg->iio.skin_temp_chan)) {
+		chg->iio.skin_temp_chan = iio_channel_get(chg->dev,
+							  "skin_temp");
+		if (IS_ERR(chg->iio.skin_temp_chan))
+			return PTR_ERR(chg->iio.skin_temp_chan);
+	}
+
+	rc = iio_read_channel_processed(chg->iio.skin_temp_chan, &val->intval);
+	if (rc < 0)
+		return rc;
+
+	val->intval /= 100;
+	return 0;
+}
+
+int smblib_get_prop_batt_temp(struct smb_charger *chg,
+			      union power_supply_propval *val)
+{
+	if (chg->batt_temp_override != BATT_TEMP_OVERRIDE_NONE) {
+		val->intval = chg->batt_temp_override;
+		return 0;
+	}
+
+	return smblib_get_prop_from_bms(chg, POWER_SUPPLY_PROP_TEMP, val);
+}
+
+int smblib_set_prop_batt_temp(struct smb_charger *chg,
+			      const union power_supply_propval *val)
+{
+	chg->batt_temp_override = val->intval;
+	mz_charger_wakeup_notify();
+	power_supply_changed(chg->batt_psy);
+	return 0;
+}
+#endif
+
 int smblib_set_prop_boost_current(struct smb_charger *chg,
 				    const union power_supply_propval *val)
 {
@@ -2914,6 +3029,9 @@ int smblib_set_prop_pd_voltage_max(struct smb_charger *chg,
 	int rc, max_uv;
 
 	max_uv = max(val->intval, chg->voltage_min_uv);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	max_uv = max(max_uv, MICRO_12V);
+#endif
 	rc = smblib_set_usb_pd_allowed_voltage(chg, chg->voltage_min_uv,
 					       max_uv);
 	if (rc < 0) {
@@ -3930,6 +4048,9 @@ static void smblib_force_legacy_icl(struct smb_charger *chg, int pst)
 		if (!is_client_vote_enabled(chg->usb_icl_votable,
 								USB_PSY_VOTER))
 			vote(chg->usb_icl_votable, USB_PSY_VOTER, true, 100000);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+		vote(chg->usb_icl_votable, USB_PSY_VOTER, true, USBIN_900MA);
+#endif
 		vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, false, 0);
 		break;
 	case POWER_SUPPLY_TYPE_USB_CDP:
@@ -3946,6 +4067,9 @@ static void smblib_force_legacy_icl(struct smb_charger *chg, int pst)
 		 * if this is a SDP and appropriately set the current
 		 */
 		vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true, 100000);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+		vote(chg->usb_icl_votable, LEGACY_UNKNOWN_VOTER, true, 1200000);
+#endif
 		break;
 	case POWER_SUPPLY_TYPE_USB_HVDCP:
 	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
@@ -4355,6 +4479,9 @@ static void smblib_handle_typec_removal(struct smb_charger *chg)
 	chg->pd_active = 0;
 	chg->pd_hard_reset = 0;
 	chg->typec_legacy_valid = false;
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	chg->dcp_mode = 0;
+#endif
 
 	/* write back the default FLOAT charger configuration */
 	rc = smblib_masked_write(chg, USBIN_OPTIONS_2_CFG_REG,
@@ -5357,6 +5484,10 @@ static void smblib_iio_deinit(struct smb_charger *chg)
 		iio_channel_release(chg->iio.usbin_v_chan);
 	if (!IS_ERR_OR_NULL(chg->iio.batt_i_chan))
 		iio_channel_release(chg->iio.batt_i_chan);
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (!IS_ERR_OR_NULL(chg->iio.skin_temp_chan))
+		iio_channel_release(chg->iio.skin_temp_chan);
+#endif
 }
 
 int smblib_init(struct smb_charger *chg)
