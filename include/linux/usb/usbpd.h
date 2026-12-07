@@ -105,6 +105,8 @@ int usbpd_send_svdm(struct usbpd *pd, u16 svid, u8 cmd,
  *         otherwise ORIENTATION_NONE if not attached
  */
 enum plug_orientation usbpd_get_plug_orientation(struct usbpd *pd);
+
+int usbpd_select_fixed_pdo(struct usbpd *pd, int max_uv);
 #else
 static inline struct usbpd *devm_usbpd_get_by_phandle(struct device *dev,
 		const char *phandle)
@@ -139,6 +141,11 @@ static inline int usbpd_send_svdm(struct usbpd *pd, u16 svid, u8 cmd,
 static inline enum plug_orientation usbpd_get_plug_orientation(struct usbpd *pd)
 {
 	return ORIENTATION_NONE;
+}
+
+static inline int usbpd_select_fixed_pdo(struct usbpd *pd, int max_uv)
+{
+	return -ENODEV;
 }
 #endif /* IS_ENABLED(CONFIG_USB_PD_POLICY) */
 

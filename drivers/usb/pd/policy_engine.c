@@ -3731,6 +3731,69 @@ static ssize_t select_pdo_show(struct device *dev,
 }
 static DEVICE_ATTR_RW(select_pdo);
 
+int usbpd_select_fixed_pdo(struct usbpd *pd, int max_uv)
+{
+	int i, uv, pos = 0, best_uv = 0;
+	int ret;
+
+	mutex_lock(&pd->swap_lock);
+
+	if (pd->current_state != PE_SNK_READY || !is_sink_tx_ok(pd)) {
+		ret = -EBUSY;
+		goto out;
+	}
+
+	for (i = 0; i < PD_MAX_DATA_OBJ; i++) {
+		u32 pdo = pd->received_pdos[i];
+
+		if (!pdo || PD_SRC_PDO_TYPE(pdo) != PD_SRC_PDO_TYPE_FIXED)
+			continue;
+
+		uv = PD_SRC_PDO_FIXED_VOLTAGE(pdo) * 50 * 1000;
+		if (uv <= max_uv && uv > best_uv) {
+			best_uv = uv;
+			pos = i + 1;
+		}
+	}
+
+	if (!pos) {
+		ret = -ENOENT;
+		goto out;
+	}
+
+	if (pd->selected_pdo == pos && pd->current_voltage == best_uv) {
+		ret = best_uv;
+		goto out;
+	}
+
+	ret = pd_select_pdo(pd, pos, 0, 0);
+	if (ret)
+		goto out;
+
+	reinit_completion(&pd->is_ready);
+	pd->send_request = true;
+	kick_sm(pd, 0);
+
+	if (!wait_for_completion_timeout(&pd->is_ready,
+			msecs_to_jiffies(1000))) {
+		ret = -ETIMEDOUT;
+		goto out;
+	}
+
+	if (pd->selected_pdo != pd->requested_pdo ||
+			pd->current_voltage != pd->requested_voltage) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	ret = best_uv;
+out:
+	pd->send_request = false;
+	mutex_unlock(&pd->swap_lock);
+	return ret;
+}
+EXPORT_SYMBOL(usbpd_select_fixed_pdo);
+
 static ssize_t rdo_show(struct device *dev, struct device_attribute *attr,
 		char *buf)
 {
