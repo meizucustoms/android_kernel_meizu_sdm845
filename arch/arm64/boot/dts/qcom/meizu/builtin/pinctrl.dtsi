@@ -180,21 +180,6 @@
         };
     };
 
-    haptic {
-        haptic_default: haptic_default {
-            mux {
-                pins = "gpio69", "gpio44";
-                function = "gpio";
-            };
-    
-            config {
-                pins = "gpio69", "gpio44";
-                drive-strength = <2>;
-                bias-pull-up;
-                input-enable;
-            };
-        };
-    };
 
     qupv3_se0_spi_cs1_pins: qupv3_se0_spi_cs1_pins {
         qupv3_se0_spi_cs1_active: qupv3_se0_spi_cs1_active {

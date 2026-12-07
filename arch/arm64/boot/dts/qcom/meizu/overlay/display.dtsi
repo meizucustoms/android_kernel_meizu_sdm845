@@ -11,12 +11,6 @@
  * GNU General Public License for more details.
  */
 
-#ifdef MZ_M1892
-#include "dsi-panel-sofef00m-amoled-fhd-cmd-m1892.dtsi"
-#else
-#include "dsi-panel-sofef00m-amoled-fhd-cmd.dtsi"
-#endif
-
 &soc {
 	/delete-node/ qcom,dsi-display@17;
 
@@ -32,8 +26,6 @@
 		clock-names = "mux_byte_clk", "mux_pixel_clk";
 
 		pinctrl-names = "panel_active", "panel_suspend";
-		pinctrl-0 = <&sde_dsi_active &sde_te_active>;
-		pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>;
 		qcom,platform-reset-gpio = <&pm8998_gpios 8 0>;
     	qcom,platform-te-gpio = <&tlmm 10 0>;
     	qcom,platform-err-fg-gpio = <&tlmm 12 0>;
@@ -74,24 +66,3 @@
 &sde_dp {
     /delete-property/ qcom,aux-sel-gpio;
 };
-
-#ifndef MZ_M1892
-&qupv3_se5_i2c {
-	status = "ok";
-
-	nq@49 {
-		compatible = "st,fts";
-		reg = <0x49>;
-		interrupt-parent = <&tlmm>;
-		interrupts = <125 0x00>;
-		avdd-supply = <&pm8998_l28>;
-		vdd-supply = <&pm8998_l14>;
-		st,regulator_avdd = "avdd";
-		st,regulator_dvdd = "vdd";
-		st,irq-gpio = <&tlmm 125 0x0>;
-		st,reset-gpio = <&tlmm 126 0x0>;
-		pinctrl-names = "tp_int";
-		pinctrl-0 = <&tp_pins_tp_eint_as_int>;
-	};
-};
-#endif

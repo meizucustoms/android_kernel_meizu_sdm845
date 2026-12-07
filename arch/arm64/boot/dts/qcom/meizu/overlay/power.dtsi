@@ -120,7 +120,6 @@
 		"usbin_v", 
 		"skin_temp";
 	
-	qcom,fcc-max-ua = <2950000>;
 	qcom,fv-max-uv = <4400000>;
 	qcom,dc-icl-ua = <0>;
 
@@ -139,7 +138,6 @@
 	qcom,fg-delta-soc-thr = <1>;
 
 	qcom,fg-recharge-soc-thr = <99>;
-	qcom,fg-rsense-sel = <0>;
 
 	qcom,fg-force-load-profile;
 	qcom,linearize-soc;
@@ -174,13 +172,6 @@
 };
 
 &mtp_batterydata {
-#ifdef MZ_M1892
-    #include "battery-m1892-3600mah.dtsi"
-#else
-    #include "battery-3511331-meizu-m1882gy-3010mah-averaged-masterslave-jun4th2018.dtsi"
-    #include "battery-3511331-meizu-m1882atl-3010mah-averaged-masterslave-jun4th2018.dtsi"
-#endif
-
     /delete-node/ qcom,ascent_3450mah;
     /delete-node/ qcom,demo_6000mah;
     /delete-node/ qcom,itech_3000mah;
