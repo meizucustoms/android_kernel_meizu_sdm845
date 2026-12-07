@@ -150,6 +150,7 @@
 &vendor {
     switch_charger: switch_charger {
         compatible = "meizu,switch_charger";
+        usbpd = <&pmi8998_pdphy>;
     };
 
     usb_thermal: usb_thermal {
