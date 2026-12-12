@@ -2382,12 +2382,18 @@ static void fts_fod_event(struct fts_ts_info *info, unsigned char state)
 		return;
 
 	mutex_lock(&info->input_report_mutex);
-	if (info->sensor_sleep && state) {
-		/* The FW only reports the touch down while in gesture mode */
+	if ((info->sensor_sleep || info->doze) && state) {
+		/*
+		 * The FW only reports the touch down while in gesture mode, and
+		 * reports it lifted right away in doze, before the UDFPS sensor
+		 * reads it. Hold it until the display wakes up.
+		 */
 		info->fod_status = 1;
 		mz_gesture_fod_report(info->input_dev, true);
 		queue_delayed_work(system_wq, &info->fod_work,
 				   msecs_to_jiffies(FTS_FOD_AUTO_RELEASE_MS));
+	} else if (info->doze && !state) {
+		/* Released by the work or the wake up, see above */
 	} else {
 		if (!state)
 			cancel_delayed_work(&info->fod_work);
