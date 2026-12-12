@@ -660,11 +660,21 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 {
 	int rc = 0;
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (panel->kept_on) {
+		panel->kept_on = false;
+		goto set_pinctrl;
+	}
+#endif
 	rc = dsi_pwr_enable_regulator(&panel->power_info, true);
 	if (rc) {
 		pr_err("[%s] failed to enable vregs, rc=%d\n", panel->name, rc);
 		goto exit;
 	}
+
+#ifdef CONFIG_MACH_MEIZU_SDM845
+set_pinctrl:
+#endif
 
 	rc = dsi_panel_set_pinctrl_state(panel, true);
 	if (rc) {
@@ -2231,6 +2241,10 @@ static int dsi_panel_parse_misc_features(struct dsi_panel *panel,
 
 	panel->lp11_init = of_property_read_bool(of_node,
 			"qcom,mdss-dsi-lp11-init");
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	panel->off_in_doze = of_property_read_bool(of_node,
+			"meizu,panel-off-in-doze");
+#endif
 	return 0;
 }
 
@@ -4803,8 +4817,26 @@ int dsi_panel_disable(struct dsi_panel *panel)
 
 	mutex_lock(&panel->panel_lock);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	/*
+	 * The touch controller needs the panel running to detect a finger on
+	 * the fingerprint area, so leave it in HLPM with the display off.
+	 */
+	panel->kept_on = false;
+	if (panel->off_in_doze && mz_panel_has_doze(panel) &&
+	    !atomic_read(&panel->esd_recovery_pending)) {
+		rc = mz_panel_enter_doze(panel);
+		if (!rc)
+			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
+		if (!rc)
+			panel->kept_on = true;
+		else
+			pr_err("[%s] failed to keep the panel in doze, rc=%d\n",
+			       panel->name, rc);
+	}
+#endif
 	/* Avoid sending panel off commands when ESD recovery is underway */
-	if (!atomic_read(&panel->esd_recovery_pending)) {
+	if (!atomic_read(&panel->esd_recovery_pending) && !panel->kept_on) {
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_OFF);
 		if (rc) {
 			pr_err("[%s] failed to send DSI_CMD_SET_OFF cmds, rc=%d\n",
@@ -4838,6 +4870,10 @@ int dsi_panel_unprepare(struct dsi_panel *panel)
 
 	mutex_lock(&panel->panel_lock);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (panel->kept_on)
+		goto error;
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_POST_OFF);
 	if (rc) {
 		pr_err("[%s] failed to send DSI_CMD_SET_POST_OFF cmds, rc=%d\n",
@@ -4864,6 +4900,10 @@ int dsi_panel_post_unprepare(struct dsi_panel *panel)
 
 	mutex_lock(&panel->panel_lock);
 
+#ifdef CONFIG_MACH_MEIZU_SDM845
+	if (panel->kept_on)
+		goto error;
+#endif
 	rc = dsi_panel_power_off(panel);
 	if (rc) {
 		pr_err("[%s] panel power_Off failed, rc=%d\n",

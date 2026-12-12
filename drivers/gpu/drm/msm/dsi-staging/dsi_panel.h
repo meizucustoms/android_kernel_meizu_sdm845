@@ -250,6 +250,8 @@ struct dsi_panel {
 	bool doze_high;		/* HLPM high brightness level selected */
 	bool hbm_from_doze;	/* HBM interrupted HLPM, go back afterwards */
 	bool sunnyscreen;	/* outdoor (sunlight) mode */
+	bool off_in_doze;	/* keep the panel powered in HLPM when off */
+	bool kept_on;		/* turned off that way, still powered */
 	u32 lut_mode;		/* panel color mode, DSI_CMD_SET_LUT0 + n */
 	bool hbm_enabled;	/* HBM requested through sysfs */
 	enum msm_dim_layer_type dimlayer_type;

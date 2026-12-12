@@ -25,6 +25,7 @@
 #include "msm_fence.h"
 #include "sde_trace.h"
 #include "sde_connector.h"
+#include "dsi_display.h"
 
 #define MULTIPLE_CONN_DETECTED(x) (x > 1)
 
@@ -102,8 +103,26 @@ static bool msm_conn_enters_doze(struct drm_connector *connector)
 
 	return lp == SDE_MODE_DPMS_LP1 || lp == SDE_MODE_DPMS_LP2;
 }
+
+/* The panel stays in HLPM when off, keep touch in its doze mode */
+static bool msm_conn_off_in_doze(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *display;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return false;
+
+	display = c_conn->display;
+	return display && display->panel && display->panel->off_in_doze;
+}
 #else
 static bool msm_conn_enters_doze(struct drm_connector *connector)
+{
+	return false;
+}
+
+static bool msm_conn_off_in_doze(struct drm_connector *connector)
 {
 	return false;
 }
@@ -287,7 +306,8 @@ msm_disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_state)
 		DRM_DEBUG_ATOMIC("disabling [ENCODER:%d:%s]\n",
 				 encoder->base.id, encoder->name);
 
-		blank = MSM_DRM_BLANK_POWERDOWN;
+		blank = msm_conn_off_in_doze(connector) ? MSM_DRM_BLANK_LP :
+							   MSM_DRM_BLANK_POWERDOWN;
 		notifier_data.data = &blank;
 		notifier_data.id = crtc_idx;
 		msm_drm_notifier_call_chain(MSM_DRM_EARLY_EVENT_BLANK,
